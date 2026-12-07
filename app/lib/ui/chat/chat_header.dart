@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/header_schedule_state.dart';
+import '../../state/speed_tier_state.dart';
 import '../agents/header_agents.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
@@ -303,10 +304,11 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // No active model means no model-speed control. In
-                      // particular, do not reserve a phantom 52px slot that
-                      // would evict the schedule cap from narrow headers.
-                      if (widget.speedSelection != null)
+                      // Reserve header space only when a model and an
+                      // authoritative, speed-capable host are available.
+                      // Legacy/offline hosts must keep their original chrome.
+                      if (widget.speedSelection != null &&
+                          ref.watch(speedTierProvider).value?.supportsSpeedTier == true)
                         Padding(
                           padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
                           child: SizedBox.square(

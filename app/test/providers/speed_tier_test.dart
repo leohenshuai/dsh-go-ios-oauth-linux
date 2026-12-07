@@ -1,7 +1,9 @@
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/providers_state.dart';
 import 'package:dsh_app/state/speed_tier_state.dart';
+import 'package:dsh_app/ui/chat/chat_header.dart';
 import 'package:dsh_app/ui/chat/speed_tier_menu.dart';
+import 'package:dsh_app/ui/common/status_dot.dart';
 import 'package:dsh_app/ui/providers/model_speed_field.dart';
 import 'package:dsh_app/ui/providers/provider_model_page.dart';
 import 'package:dsh_client/dsh_client.dart';
@@ -99,6 +101,28 @@ class _SpeedBackend extends FakeProviderBackend {
 }
 
 void main() {
+  for (final supported in [false, true]) {
+    testWidgets('header reserves speed space only for capable hosts: $supported', (tester) async {
+      await _surface(tester);
+      await tester.pumpWidget(
+        goldenApp(
+          home: const Scaffold(
+            body: ChatHeader(
+              title: 'Chat',
+              status: HeaderStatus(StatusTone.error, 'Offline'),
+              speedSelection: ModelSelection(provider: 'deepseek-official', model: 'deepseek-v4-pro'),
+            ),
+          ),
+          brightness: Brightness.light,
+          overrides: providerOverrides(_SpeedBackend(speedSupported: supported)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('chat-speed-tier')), supported ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('capability matrix mirrors request routing, not marketing names', () {
     ProviderServiceTier? resolve(String id, String api, {Map<String, Object?> metadata = const {}}) =>
         effectiveServiceTier(speed: ProviderSpeedTier.ultrafast, modelId: id, api: api, metadata: metadata);
