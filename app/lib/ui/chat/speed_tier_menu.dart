@@ -6,6 +6,7 @@ import '../../l10n/l10n.dart';
 import '../../state/providers_state.dart';
 import '../../state/speed_tier_state.dart';
 import '../providers/model_speed_field.dart';
+import '../theme/app_icons.dart';
 
 /// A host preference, deliberately not a session model/effort mutation.
 class SpeedTierButton extends ConsumerWidget {
@@ -29,7 +30,7 @@ class SpeedTierButton extends ConsumerWidget {
       icon: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.speed_outlined, size: 18),
+          const Icon(AppIcons.speedTier, size: 18),
           Text(
             current && settings.supportsSpeedTier ? speedTierLabel(l10n, settings.speedTier) : '—',
             maxLines: 1,
@@ -139,7 +140,7 @@ class _SpeedTierMenuState extends ConsumerState<_SpeedTierMenu> {
                   ProviderSpeedTier.fast => l10n.speedTierFastShort,
                   ProviderSpeedTier.ultrafast => l10n.speedTierUltraShort,
                 }),
-                trailing: settings?.speedTier == tier ? const Icon(Icons.check) : null,
+                trailing: settings?.speedTier == tier ? const Icon(AppIcons.selected) : null,
                 onTap: enabled ? () => _save(tier, settings!) : null,
               ),
             Padding(
