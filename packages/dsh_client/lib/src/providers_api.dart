@@ -444,7 +444,7 @@ class ProviderSettings {
       userRoutes: routes(section.user),
       baseRoutes: routes(section.base),
       speedTier: ProviderSpeedTier.fromWire(section.value['speedTier']) ?? ProviderSpeedTier.standard,
-      supportsSpeedTier: section.hasField('speedTier') && ProviderSpeedTier.fromWire(section.value['speedTier']) != null,
+      supportsSpeedTier: section.value.containsKey('speedTier') && ProviderSpeedTier.fromWire(section.value['speedTier']) != null,
     );
   }
 

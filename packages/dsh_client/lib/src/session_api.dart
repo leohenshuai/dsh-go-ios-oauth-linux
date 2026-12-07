@@ -320,10 +320,10 @@ class DshClient {
 
   /// Publishes a streamed file without collecting it for capable carriers.
   Future<WorkspaceUploadedFile> uploadWorkspaceFileStream(
-    String sessionId, Stream<List<int>> Function() openRead, {required int length, required String name},
+    String sessionId, Stream<List<int>> Function() openRead, {required int length, required String name}
   ) async {
-    final transport = carrier;
-    if (transport is WorkspaceUploadStreamCarrier && transport.supportsWorkspaceUpload) {
+    final transport = carrier is WorkspaceUploadStreamCarrier ? carrier as WorkspaceUploadStreamCarrier : null;
+    if (transport != null && transport.supportsWorkspaceUpload) {
       return transport.uploadWorkspaceFileStream(sessionId, openRead(), length: length, name: name);
     }
     // Third-party old carriers can only accept one byte list. Keep that

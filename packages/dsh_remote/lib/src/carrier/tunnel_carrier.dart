@@ -638,7 +638,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadStreamCar
 
   @override
   Future<WorkspaceUploadedFile> uploadWorkspaceFileStream(
-    String sessionId, Stream<List<int>> source, {required int length, required String name},
+    String sessionId, Stream<List<int>> source, {required int length, required String name}
   ) async {
     final session = _session;
     if (!supportsWorkspaceUpload || session == null) {

@@ -81,11 +81,11 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          flutter analyze
-          flutter test
           for package in dsh_client dsh_remote; do
-            (cd "../packages/$package" && dart pub get && dart analyze && dart test)
+            (cd "../packages/$package" && dart pub get && dart analyze && dart test --fail-fast)
           done
+          flutter analyze
+          flutter test --fail-fast
       - name: Prepare pinned native engine
         run: |
           set -euo pipefail
