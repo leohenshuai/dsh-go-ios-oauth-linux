@@ -6,13 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'providers_state.dart';
 
 /// Authoritative host settings only: never persist a session-local imitation.
+/// Like the header schedule catalog, failures wait for an explicit retry or
+/// host change/ready event; do not repeatedly probe legacy/offline hosts.
 final speedTierProvider = FutureProvider.autoDispose<ProviderSettings?>((ref) async {
   final backend = ref.watch(providerBackendProvider);
   if (backend == null) return null;
   final sub = backend.changes.listen((_) => ref.invalidateSelf());
   ref.onDispose(() => unawaited(sub.cancel()));
   return backend.read();
-});
+}, retry: (_, _) => null);
 
 /// Independent behavioral implementation; compared with OpenMinis
 /// SpeedTier.swift at 1a71df0f38 (no Swift source copied).

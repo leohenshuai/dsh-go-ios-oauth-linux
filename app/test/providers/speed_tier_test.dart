@@ -75,9 +75,11 @@ class _SpeedBackend extends FakeProviderBackend {
   Object? writeError;
   Object? readError;
   int writeAttempts = 0;
+  int readAttempts = 0;
 
   @override
   Future<ProviderSettings?> read() async {
+    readAttempts++;
     if (readError case final error?) throw error;
     return ProviderSettings(
       profiles: profiles,
@@ -268,6 +270,24 @@ void main() {
       ),
       SpeedModelNotice.ultrafast,
     );
+  });
+
+  testWidgets('failed capability probe waits for host events instead of background retries', (tester) async {
+    const error = ProviderFailure('legacy host settings unavailable');
+    final backend = _SpeedBackend()..readError = error;
+    final container = ProviderContainer(overrides: [providerBackendProvider.overrideWithValue(backend)]);
+    addTearDown(container.dispose);
+    final subscription = container.listen(speedTierProvider, (_, _) {});
+    addTearDown(subscription.close);
+    await expectLater(container.read(speedTierProvider.future), throwsA(same(error)));
+    await tester.pump(const Duration(seconds: 3));
+    expect(backend.readAttempts, 1);
+    expect(container.read(speedTierProvider).hasError, isTrue);
+    backend.readError = null;
+    backend.notifyChanged();
+    await tester.pump();
+    expect((await container.read(speedTierProvider.future))?.speedTier, ProviderSpeedTier.standard);
+    expect(backend.readAttempts, 2);
   });
 
   test('state reads host settings, follows events and never carries another host tier', () async {
