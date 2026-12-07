@@ -111,6 +111,9 @@ void main() {
         final semantics = tester.ensureSemantics();
         await _pump(tester, width: width, scale: scale, scheduled: _Scheduled(true));
         expect(tester.takeException(), isNull);
+        // A header without an active speed model must not lose title/clock
+        // room to an inapplicable speed control.
+        expect(find.byKey(const ValueKey('chat-speed-tier')), findsNothing);
         final bar = _rect(tester, 'chat-header-bar');
         final pill = _rect(tester, 'chat-title-pill');
         final menu = _rect(tester, 'chat-menu');

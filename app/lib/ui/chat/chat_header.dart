@@ -303,19 +303,23 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
-                        child: SizedBox.square(
-                          dimension: 44,
-                          child: GlassSurface(
-                            tier: GlassTier.chrome,
-                            style: headerButtonStyle,
-                            circle: true,
-                            grouped: true,
-                            child: SpeedTierButton(selection: widget.speedSelection),
+                      // No active model means no model-speed control. In
+                      // particular, do not reserve a phantom 52px slot that
+                      // would evict the schedule cap from narrow headers.
+                      if (widget.speedSelection != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
+                          child: SizedBox.square(
+                            dimension: 44,
+                            child: GlassSurface(
+                              tier: GlassTier.chrome,
+                              style: headerButtonStyle,
+                              circle: true,
+                              grouped: true,
+                              child: SpeedTierButton(selection: widget.speedSelection),
+                            ),
                           ),
                         ),
-                      ),
                       SmoothSize(
                         duration: AppMotion.of(context, AppMotion.quick),
                         child: widget.onCall == null
