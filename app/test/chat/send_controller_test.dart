@@ -85,6 +85,25 @@ class _FakeClient extends DshClient {
     return requestId ?? 'r';
   }
 
+  // ChatController now calls the replayable streaming API. Keep this fake at
+  // that boundary too: consume the source and verify its declared length rather
+  // than accidentally sending a real HTTP request through DshClient.
+  @override
+  Future<FileReceipt> uploadFileStream(
+    String sessionId,
+    Stream<List<int>> Function() openRead, {
+    required int length,
+    String? name,
+    DshHttpAbort? abort,
+  }) async {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in openRead()) {
+      bytes.add(chunk);
+    }
+    expect(bytes.length, length);
+    return uploadFile(sessionId, bytes.takeBytes(), name: name);
+  }
+
   @override
   Future<FileReceipt> uploadFile(String sessionId, List<int> bytes, {String? name}) async {
     calls.add('upload:$name');

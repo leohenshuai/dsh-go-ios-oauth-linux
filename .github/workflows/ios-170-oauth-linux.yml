@@ -113,7 +113,7 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          flutter test test/chat/attachments_test.dart test/chat/attachment_file_budget_test.dart test/links/share_consumption_test.dart test/ohos/attachment_files_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/attachment-regressions.log"
+          flutter test test/chat/attachments_test.dart test/chat/attachment_file_budget_test.dart test/chat/send_controller_test.dart test/session/workspace_upload_test.dart test/links/share_consumption_test.dart test/ohos/attachment_files_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/attachment-regressions.log"
       - name: Analyze and test Flutter changes
         if: inputs.diagnostic != true
         working-directory: app
