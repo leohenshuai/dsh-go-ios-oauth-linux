@@ -35,8 +35,9 @@ class DraftAttachment {
 
   static int _nextId = 0;
   // Draft attachments are owned by the UI isolate and are not persisted.
-  // Before its first spool, reclaim files left by a killed previous run.
-  static final Future<void> _spoolReady = _reclaimAbandonedSpools();
+  // Before its first spool, reclaim files left by a killed previous run. This
+  // shared future must not outlive the private event queue that initialized it.
+  static final Future<void> _spoolReady = Zone.root.run(_reclaimAbandonedSpools);
   static Future<void> _reclaimAbandonedSpools() async {
     try {
       await for (final entry in Directory.systemTemp.list(followLinks: false)) {
