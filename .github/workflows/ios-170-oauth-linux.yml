@@ -106,7 +106,7 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          flutter test test/system_entry/system_entry_flow_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/system-entry-share-regressions.log"
+          flutter test test/system_entry/system_entry_flow_test.dart test/system_entry/share_new_draft_budget_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/system-entry-share-regressions.log"
       - name: Targeted run information timezone and golden regressions
         if: inputs.diagnostic != true
         working-directory: app

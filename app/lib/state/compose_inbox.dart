@@ -81,6 +81,13 @@ class ComposeRequest {
         }
         DraftAttachment? attachment;
         try {
+          // A system share cannot import more files into a draft with no heap
+          // headroom; even its streaming path probes the file for inline images.
+          // This is not a size cap on a disk-backed file with headroom available.
+          if (used >= maxBytes) {
+            problems.add(appL10n.stateAttachmentTotalLimit);
+            continue;
+          }
           // OHOS leases retain their bounded in-memory bytes contract. Reject
           // by metadata before reading, and copy bytes before the native ACK.
           final ownedOhos = share.consumption != null;
