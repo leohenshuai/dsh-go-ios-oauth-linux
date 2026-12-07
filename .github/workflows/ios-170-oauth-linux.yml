@@ -213,6 +213,19 @@ jobs:
           node tooling/ios/guest-tests/toolchain.mjs
           node --test tooling/ios/guest-tests/root-grants.test.mjs
           node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
+      - name: Test iOS Node file policy and GPT-6.2 backport
+        run: |
+          set -euo pipefail
+          policy_fixture="$RUNNER_TEMP/ios-node-file-policy"
+          python3 -B tooling/ios/tests/node-file-policy-generate.py "$policy_fixture"
+          DSH_IOS_NODE_TEST_ROOT="$policy_fixture" node --test tooling/ios/tests/node-file-policy.test.mjs
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/pi-ai-1.5.0.tgz" 'https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.5.0.tgz'
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/pi-ai-1.8.0.tgz" 'https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.8.0.tgz'
+          export DSH_PI_AI_BASELINE_TAR="$RUNNER_TEMP/pi-ai-1.5.0.tgz"
+          export DSH_PI_AI_LATEST_TAR="$RUNNER_TEMP/pi-ai-1.8.0.tgz"
+          export DSH_GPT62_TEST_ROOT="$RUNNER_TEMP/gpt62-backport"
+          python3 -B runtime/tests/piai-gpt62-models.test.py
+          node --test runtime/tests/piai-gpt62-request.test.mjs
       - name: Prepare pinned native engine
         run: |
           set -euo pipefail

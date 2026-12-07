@@ -1,0 +1,19 @@
+{
+  "package": "@earendil-works/pi-ai",
+  "version": "1.8.0",
+  "source": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.8.0.tgz",
+  "integrity": "sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==",
+  "license": "MIT",
+  "upstream": "https://github.com/earendil-works/pi",
+  "files": [
+    "dist/providers/data/openai.json",
+    "dist/providers/data/openai-codex.json"
+  ],
+  "baseline": "@earendil-works/pi-ai@1.5.0 (DSH 0.2.2-rc.1)",
+  "baselineBranch": "feature/ios-170-speed-stream-20261207",
+  "baselineCommit": "ee347e73fc6573d42e9dc42a1fe7f7f7edbee963",
+  "precedingPatch": "piai-speed-tier.diff",
+  "integration": "The Codex hash chain includes the feature branch speed/routing change before the GPT-6.2 temperature change; speed policy and routing headers are preserved.",
+  "modifications": "Only the six GPT-6.2 provider/model entries are backported; existing entries and dependency versions remain unchanged. A separate guarded request-builder change omits temperature for the two GPT-6.2 Codex model IDs.",
+  "accountAccess": "Catalog entries do not grant model entitlement; availability is determined by the upstream account/service."
+}

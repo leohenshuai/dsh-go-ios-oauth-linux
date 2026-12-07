@@ -234,6 +234,86 @@ EDITS['runtime/ohos/process/runtime.mjs'] += (
     ('      policy = prepared.policy;', '      policy = prepared.policy;\n      rootPermission = this.#guestOwner?.activateRootGrant(prepared.rootGrant, argv, policy, realpathSync(resolve(spec.cwd)), spec.signal);'),
     ('state.guestContext = { argv: [name, ...argv.slice(1)], cwd, policy, env,', 'state.guestContext = { argv: [name, ...argv.slice(1)], cwd, policy, rootPermission, env,'),
 )
+# Node must receive the same one-use policy as the shell, without treating
+# workspace-write as a read allow-list. Keep HarmonyOS/default bytes unchanged.
+FILES += ('runtime/ios/process/node-file-policy.mjs',)
+EDITS['runtime/ohos/process/runtime.mjs'] += (
+    ('workspaceRoots: [policy?.workspaceRoot ?? cwd], readOnly: policy?.mode === \'read-only\', env: workerEnv,',
+     'workspaceRoots: [policy?.workspaceRoot ?? cwd], readOnly: policy?.mode === \'read-only\', filePolicy: policy, env: workerEnv,'),
+)
+EDITS['runtime/ohos/process/worker.mjs'] += (
+    ('readOnly: policy?.mode === \'read-only\' }))]',
+     'readOnly: policy?.mode === \'read-only\', filePolicy: policy }))]'),
+)
+EDITS['runtime/ohos/process/node-command.mjs'] = (
+    ('nodeCommand({ roots, workspaceRoots, readOnly })',
+     'nodeCommand({ roots, workspaceRoots, readOnly, filePolicy })'),
+    ('args, cwd: ctx.cwd, roots, workspaceRoots, readOnly,',
+     'args, cwd: ctx.cwd, roots, workspaceRoots, readOnly, filePolicy,'),
+)
+EDITS['runtime/ohos/process/node-script.mjs'] = (
+    ('workspaceRoots, readOnly = false, env,', 'workspaceRoots, readOnly = false, filePolicy, env,'),
+    ('workspaceRoots: canonicalWorkspaces, readOnly, stdin:',
+     'workspaceRoots: canonicalWorkspaces, readOnly, filePolicy, stdin:'),
+)
+EDITS['runtime/ohos/process/node-worker-paths.mjs'] = (
+    ("import fs from 'node:fs';", "import fs from 'node:fs';\nimport { createNodeFilePolicy, createNodeFileHandleGuard } from '../../ios/process/node-file-policy.mjs';"),
+    ('const owned = { fd, handle };', 'const owned = { fd, handle, writable };'),
+    ('const rememberDescriptor = (fd, handle) => {', 'const rememberDescriptor = (fd, handle, writable = false) => {'),
+    ('const permitted = path => roots.some(root => inside(root, path));',
+     'const permitted = createNodeFilePolicy(config.filePolicy, roots, actualRealpath, original.statSync, readOnly);'),
+    ('const checkPath = (path, noFollow = false, ancestor = false) => {',
+     'const checkPath = (path, noFollow = false, ancestor = false, write = false) => {'),
+    ("const allowed = value => permitted(value) || (ancestor && (value === '/' || roots.some(root => inside(value, root))));",
+     "const allowed = value => permitted(value, write) || (!write && ancestor && (value === '/' || roots.some(root => inside(value, root))));"),
+    ('const rebase = (value, { fd = false, prefix = false, noFollow = false, ancestor = false } = {}) => {',
+     'const rebase = (value, { fd = false, prefix = false, noFollow = false, ancestor = false, write = false } = {}) => {'),
+    ('requireDescriptor(value); return value;',
+     'if (write && !requireDescriptor(value).writable) throw denied();\n      requireDescriptor(value); return value;'),
+    ('checkPath(path, noFollow, ancestor);', 'checkPath(path, noFollow, ancestor, write);'),
+    ('''const protectFileHandle = handle => {
+    rememberDescriptor(handle.fd, handle);
+    if (!readOnly) return handle;
+    for (const name of ['appendFile', 'chmod', 'chown', 'datasync', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev', 'createWriteStream', 'writer']) {
+      if (typeof handle[name] !== 'function') continue;
+      Object.defineProperty(handle, name, { configurable: true, writable: true, value: ['createWriteStream', 'writer'].includes(name)
+        ? function () { throw denied(); }
+        : async function () { throw denied(); } });
+    }
+    return handle;
+  };''',
+     '''const guardFileHandle = createNodeFileHandleGuard(requireDescriptor, denied, readOnly);
+  const canWritePath = path => {
+    try { checkPath(pathString(path), false, false, true); return !readOnly; }
+    catch (error) { if (error.code === 'EACCES') return false; throw error; }
+  };
+  const protectFileHandle = (handle, writable) => {
+    rememberDescriptor(handle.fd, handle, writable);
+    guardFileHandle(handle);
+    return handle;
+  };'''),
+    ('if (args[0]?.fd !== undefined) requireDescriptor(args[0].fd);',
+     'if (args[0]?.fd !== undefined && !requireDescriptor(args[0].fd).writable) throw denied();'),
+    ('dest: rebase(args[0].dest)', 'dest: rebase(args[0].dest, { write: true })'),
+    ('if (rule.stream && args[1]?.fd !== undefined && args[1]?.fd !== null) { requireDescriptor(args[1].fd); continue; }',
+     'if (rule.stream && args[1]?.fd !== undefined && args[1]?.fd !== null) {\n        const owned = requireDescriptor(args[1].fd);\n        if ((rule.write || flagsWrite(args[1]?.flags)) && !owned.writable) throw denied();\n        continue;\n      }'),
+    ('if (readOnly && (rule.write || (rule.open && flagsWrite(args[1])) || (rule.stream && flagsWrite(args[1]?.flags)))) throw denied();',
+     "const readFileWrite = operation === 'readFile' && flagsWrite(args[1]?.flag);\n    if (readOnly && (rule.write || readFileWrite || (rule.open && flagsWrite(args[1])) || (rule.stream && flagsWrite(args[1]?.flags)))) throw denied();"),
+    ('args[index] = rebase(args[index], rule);',
+     "const sourceRead = ['copyFile', 'cp'].includes(operation) && index === 0;\n      const write = !sourceRead && (rule.write || readFileWrite || (rule.open && flagsWrite(args[1])) || (rule.stream && flagsWrite(args[1]?.flags)));\n      args[index] = rebase(args[index], { ...rule, write });"),
+    ("checkPath(isAbsolute(target) ? target : dirname(pathString(args[1])) + '/' + target);",
+     "checkPath(isAbsolute(target) ? target : dirname(pathString(args[1])) + '/' + target, false, false, true);"),
+    ('checkPath(source); checkPath(dest, true);', 'checkPath(source); checkPath(dest, false, false, true);'),
+    ('if (!error) rememberDescriptor(fd);', 'if (!error) rememberDescriptor(fd, undefined, canWritePath(transformed[0]));'),
+    ("if (operation === 'open' && completion === 'sync') rememberDescriptor(result);",
+     "if (operation === 'open' && completion === 'sync') rememberDescriptor(result, undefined, canWritePath(transformed[0]));"),
+    ('const value = await invoke(this, args);',
+     "const writable = operation === 'open' ? canWritePath(rebase(args[0])) : false;\n      const value = await invoke(this, args);"),
+    ("return operation === 'open' ? protectFileHandle(value) : value;",
+     "return operation === 'open' ? protectFileHandle(value, writable) : value;"),
+    ('if (readOnly && write) throw denied();', 'if (write && (readOnly || !owned.writable)) throw denied();'),
+    ('[rebase(path)]', '[rebase(path, { write: true })]'),
+)
 INPUT_GUARDS = {'runtime/ohos/lifecycle/budget.mjs': ('export class ActiveBudgetClock {', '  constructor(bootId, onPendingChange = () => {}) {'),
  'runtime/ohos/lifecycle/coordinator.mjs': ("import { ActiveBudgetClock } from './budget.mjs';",
                                             '    this.bootId = bootId;\n'

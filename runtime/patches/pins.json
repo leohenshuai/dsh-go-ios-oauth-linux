@@ -3130,6 +3130,22 @@
         }
       }
     },
+    "piai-gpt62-models.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@earendil-works/pi-ai/dist/providers/data/openai.json": {
+          "after": "d6976e94009a61c8b6af27f2d165db80d60396b14188aa55dab0908341d279f5",
+          "before": "df2fe1f312051bbe29801ef903ab370c701a74a680f1370e96eb465eacd1d82d"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/providers/data/openai-codex.json": {
+          "after": "438f8f0f0e556a270555a5850cc18cf1021564abea76c6e18aac84566860db62",
+          "before": "dd30453068f310317abf35d9adc6d841339a1351f0c6925a6aff45d975e0257c"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js": {
+          "after": "390ee84a8d14f5ac425112e0d613922dc1be9cbbfee45faee53b2198b07f8250",
+          "before": "c84691d2618dfdadf97a724ddcfae1a6513573c9106d754b0a234f2eb01e5601"
+        }
+      }
+    },
     "piai-speed-tier.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
@@ -3383,7 +3399,8 @@
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",
-      "piai-speed-tier.diff"
+      "piai-speed-tier.diff",
+      "piai-gpt62-models.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3624,6 +3641,7 @@
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",
       "piai-speed-tier.diff",
+      "piai-gpt62-models.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",
