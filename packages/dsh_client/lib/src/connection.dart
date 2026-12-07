@@ -662,7 +662,7 @@ class DshConnection {
           var sent = 0;
           while (await reader.moveNext()) {
             final chunk = reader.current;
-            if (chunk.length > bodyLength! - sent) throw const DshProtocolException('Upload source grew');
+            if (chunk.length > bodyLength - sent) throw const DshProtocolException('Upload source grew');
             sent += chunk.length;
             yield chunk;
           }
