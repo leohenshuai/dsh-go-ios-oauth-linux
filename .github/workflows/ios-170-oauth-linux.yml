@@ -101,6 +101,12 @@ jobs:
           git fetch --depth=1 origin 02c19cb6e11a48d751762bda7aed4b78545a9114
           git diff 02c19cb6e11a48d751762bda7aed4b78545a9114 HEAD -- lib/ui/bots test/bots test/support/test_fonts.dart test/shell/golden_harness.dart
           flutter test test/bots/bots_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/bots-golden.log"
+      - name: Targeted system-entry share ownership regressions
+        if: inputs.diagnostic != true
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter test test/system_entry/system_entry_flow_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/system-entry-share-regressions.log"
       - name: Targeted run information timezone and golden regressions
         if: inputs.diagnostic != true
         working-directory: app

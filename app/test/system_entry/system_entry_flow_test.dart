@@ -49,6 +49,14 @@ class _Native {
         case 'setRecent':
           recents.add(call.arguments);
           return true;
+        case 'consumed':
+          final args = call.arguments;
+          if (args is! Map) return false;
+          final file = _ownedShares.remove(args['shareId']);
+          if (file == null) return false;
+          file.deleteSync();
+          consumedShares.add(args['shareId'] as String);
+          return true;
       }
       return null;
     });
@@ -60,7 +68,14 @@ class _Native {
   final String method;
   final _held = <Map<String, Object?>>[];
   final recents = <Object?>[];
+  final consumedShares = <String>[];
+  final _ownedShares = <String, File>{};
   bool _ready = false;
+
+  Future<void> pushOwnedShare(String id, File file, Map<String, Object?> args) {
+    _ownedShares[id] = file;
+    return push({...args, 'shareId': id});
+  }
 
   Future<void> push(Map<String, Object?> args) async {
     if (!_ready) {
@@ -311,6 +326,10 @@ void main() {
     return container;
   }
 
+  const ohosShareId = '11111111-2222-4333-8444-000000000001';
+
+  Future<void> pushOhosShare(File file) => _shares.pushOwnedShare(ohosShareId, file, sharing(file));
+
   group('on HarmonyOS, behind an unanswered 放弃修改: its inbox holds the batch', () {
     testWidgets('a share stays in the cache until the person leaves the page', (tester) async {
       natives(tester);
@@ -318,14 +337,16 @@ void main() {
       await _pump(tester, ChatHarness(), os: 'ohos');
       await openDirtyPage(tester, find.byType(ChatScreen));
 
-      await _shares.push(sharing(file));
+      await pushOhosShare(file);
       await untilAsked(tester);
       expect(file.existsSync(), isTrue);
+      expect(_shares.consumedShares, isEmpty);
 
       await tester.tap(dialogButton<FilledButton>());
       await _settle(tester, () => _tray(tester).isNotEmpty);
       expect(_tray(tester), ['a.pdf']);
       expect(file.existsSync(), isFalse);
+      expect(_shares.consumedShares, [ohosShareId]);
       await _unmount(tester);
     });
 
@@ -335,9 +356,10 @@ void main() {
       await _pump(tester, ChatHarness(), os: 'ohos');
       await openDirtyPage(tester, find.byType(ChatScreen));
 
-      await _shares.push(sharing(file));
+      await pushOhosShare(file);
       await untilAsked(tester);
       expect(file.existsSync(), isTrue);
+      expect(_shares.consumedShares, isEmpty);
 
       await tester.tap(dialogButton<TextButton>());
       await _settle(tester, () => !file.existsSync());
@@ -345,33 +367,38 @@ void main() {
       // The composer under the page has taken it, ready for when they're back.
       final tray = tester.widget<ComposerTray>(find.byType(ComposerTray, skipOffstage: false));
       expect([for (final a in tray.items) a.name], ['a.pdf']);
+      expect(_shares.consumedShares, [ohosShareId]);
       await _unmount(tester);
     });
 
     testWidgets('the web home reads a share once the person leaves the page', (tester) async {
       final file = cached('a.pdf', utf8.encode('%PDF-1.7'));
       final container = await pumpWeb(tester, os: 'ohos');
-      await _shares.push(sharing(file));
+      await pushOhosShare(file);
       await untilAsked(tester);
       expect(file.existsSync(), isTrue);
+      expect(_shares.consumedShares, isEmpty);
 
       await tester.tap(dialogButton<FilledButton>());
       await _settle(tester, () => container.read(webOpenProvider) != null);
       expect([for (final a in container.read(webOpenProvider)!.compose!.attachments) a.name], ['a.pdf']);
       expect(file.existsSync(), isFalse);
+      expect(_shares.consumedShares, [ohosShareId]);
       await _unmount(tester);
     });
 
     testWidgets('the web home drops a share unread when the person keeps editing', (tester) async {
       final file = cached('a.pdf', utf8.encode('%PDF-1.7'));
       final container = await pumpWeb(tester, os: 'ohos');
-      await _shares.push(sharing(file));
+      await pushOhosShare(file);
       await untilAsked(tester);
       expect(file.existsSync(), isTrue);
+      expect(_shares.consumedShares, isEmpty);
 
       await tester.tap(dialogButton<TextButton>());
       await _settle(tester, () => !file.existsSync());
       expect(container.read(webOpenProvider), isNull);
+      expect(_shares.consumedShares, [ohosShareId]);
       await _unmount(tester);
     });
   });
