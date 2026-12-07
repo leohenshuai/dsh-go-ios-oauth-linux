@@ -44,6 +44,25 @@ jobs:
           cd app
           flutter pub get --enforce-lockfile
           flutter gen-l10n
+      - name: Prepare pinned Flutter test fonts
+        run: |
+          set -euo pipefail
+          font_dir="$RUNNER_TEMP/dsh-test-fonts"
+          mkdir -p "$font_dir"
+          revision=523d033d6cb47f4a80c58a35753646f5c3608a78
+          for weight in Light Regular Bold; do
+            curl -fL --retry 3 --connect-timeout 20 --max-time 180 \
+              "https://raw.githubusercontent.com/notofonts/noto-cjk/$revision/Sans/OTC/NotoSansCJK-$weight.ttc" \
+              -o "$font_dir/NotoSansCJK-$weight.ttc"
+          done
+          (
+            cd "$font_dir"
+            echo '872def437cf8b9c41bf1736da891e34a8c25b764c0c4a51418d3745570660f42  NotoSansCJK-Light.ttc'
+            echo 'b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a  NotoSansCJK-Regular.ttc'
+            echo 'faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb  NotoSansCJK-Bold.ttc'
+          ) > "$font_dir/SHA256SUMS"
+          (cd "$font_dir" && shasum -a 256 -c SHA256SUMS)
+          echo "DSH_TEST_FONT_DIR=$font_dir" >> "$GITHUB_ENV"
       - name: Check OAuth and Linux contracts
         run: |
           set -euo pipefail
