@@ -10,6 +10,7 @@ import 'package:dsh_app/state/features_state.dart';
 import 'package:dsh_app/state/header_schedule_state.dart';
 import 'package:dsh_app/state/plugins_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/speed_tier_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -92,6 +93,13 @@ Future<SyncHarness> _start(
 }
 
 Future<void> _close(WidgetTester tester, SyncHarness h) async {
+  // A late model publication can start the header's real settings probe.
+  // Drain that HTTP response with real IO before disposing the container and
+  // force-closing FakeDsh; fake-time pumps alone cannot receive its body.
+  // Keep the real backend (including its unsupported-host response) exercised.
+  if (h.container.exists(speedTierProvider)) {
+    await _pumpUntil(tester, () => !h.container.read(speedTierProvider).isLoading);
+  }
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(milliseconds: 600));
   await tester.runAsync(h.close);

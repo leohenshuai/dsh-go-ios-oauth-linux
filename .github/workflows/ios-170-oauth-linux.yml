@@ -107,7 +107,7 @@ jobs:
           assert time.localtime(1792720800).tm_gmtoff == 28800
           print('Golden fixture timezone verified: UTC+08:00, 10:00:00')
           PY
-          flutter test test/chat/run_info_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/run-info-regressions.log"
+          flutter test test/chat/run_info_golden_test.dart test/chat/session_sync_screen_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/run-info-regressions.log"
       - name: Targeted attachment compatibility regressions
         if: inputs.diagnostic != true
         working-directory: app
