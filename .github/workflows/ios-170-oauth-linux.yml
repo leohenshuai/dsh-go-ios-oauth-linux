@@ -90,18 +90,6 @@ jobs:
           git fetch --depth=1 origin 02c19cb6e11a48d751762bda7aed4b78545a9114
           git diff 02c19cb6e11a48d751762bda7aed4b78545a9114 HEAD -- lib/ui/bots test/bots test/support/test_fonts.dart test/shell/golden_harness.dart
           flutter test test/bots/bots_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/bots-golden.log"
-      - name: Check OAuth and Linux contracts
-        if: inputs.diagnostic != true
-        run: |
-          set -euo pipefail
-          python3 -B tooling/ios/test-oauth-specialization.py -v
-          python3 -B tooling/ios/test-guest-embedding.py -v
-          python3 -B tooling/ios/test-feature-bundle.py -v
-          python3 tooling/ios/engine-smoke/test-engine-background.py
-          node tooling/ios/guest-tests/toolchain-static.mjs
-          node tooling/ios/guest-tests/toolchain.mjs
-          node --test tooling/ios/guest-tests/root-grants.test.mjs
-          node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
       - name: Analyze and test Flutter changes
         if: inputs.diagnostic != true
         working-directory: app
@@ -161,6 +149,17 @@ jobs:
           cd app
           flutter pub get --enforce-lockfile
           flutter gen-l10n
+      - name: Check OAuth and Linux contracts
+        run: |
+          set -euo pipefail
+          python3 -B tooling/ios/test-oauth-specialization.py -v
+          python3 -B tooling/ios/test-guest-embedding.py -v
+          python3 -B tooling/ios/test-feature-bundle.py -v
+          python3 tooling/ios/engine-smoke/test-engine-background.py
+          node tooling/ios/guest-tests/toolchain-static.mjs
+          node tooling/ios/guest-tests/toolchain.mjs
+          node --test tooling/ios/guest-tests/root-grants.test.mjs
+          node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
       - name: Prepare pinned native engine
         run: |
           set -euo pipefail
