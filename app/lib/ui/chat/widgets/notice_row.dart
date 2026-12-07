@@ -27,8 +27,13 @@ Subscription? lapsedSubscription(LlmFailure? failure, [String text = '']) {
     final m = _grantLost.firstMatch(source);
     if (m == null) continue;
     final subscription = Subscription.fromWire(m.group(1) ?? m.group(2));
-    // These pi-ai errors must not offer the official, local-only login.
-    return subscription == Subscription.chatgptOfficial ? null : subscription;
+    // This legacy pi-ai wording is only a renewal signal for the original
+    // ChatGPT/Claude grants. Expanding the subscription catalog must not turn
+    // other providers' generic OAuth errors into a sign-in action.
+    return switch (subscription) {
+      Subscription.chatgpt || Subscription.claude => subscription,
+      _ => null,
+    };
   }
   return null;
 }
