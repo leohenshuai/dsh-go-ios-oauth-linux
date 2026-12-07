@@ -119,7 +119,7 @@ void main() {
       final h = await _Harness.start(clock);
       final old = h.socket;
       final lost = h.stream.links.firstWhere((link) => link == DshGoLink.backoff);
-      await h.host.current.socket.close(1001);
+      await h.host.current.close(1001);
       await lost.timeout(_watchdog);
       clock.elapse(const Duration(seconds: 1));
       await h.nextData();
@@ -170,6 +170,13 @@ class _Harness {
         .subscribe(pkg: '@acme/usage', id: 'cost')
         .listen(h.events.add, onDone: h.ended.complete);
     addTearDown(subscription.cancel);
+    // Stop fixture replies before client/stream teardown closes the sink.
+    // dart:io can retain readyState == open briefly after its sink is closed.
+    addTearDown(() {
+      for (final connection in host.connections.all) {
+        connection.retiring = true;
+      }
+    });
     await h.nextData();
     return h;
   }
@@ -287,7 +294,7 @@ class _Host {
 
   Future<void> close() async {
     for (final connection in connections.all) {
-      await connection.socket.close();
+      await connection.close();
     }
     await server.close(force: true);
   }
@@ -299,10 +306,16 @@ class _HostConnection {
   final WebSocket socket;
   final messages = _Inbox<Map<String, Object?>>();
   final closed = Completer<int?>();
+  bool retiring = false;
+
+  Future<void> close([int? code]) {
+    retiring = true;
+    return socket.close(code);
+  }
+
   void send(Map<String, Object?> message) {
-    // A ping already queued in the event loop can arrive while teardown is
-    // closing the peer. A real Host cannot write to a closing WebSocket either.
-    if (socket.readyState == WebSocket.open) socket.add(jsonEncode(message));
+    // A queued ping can arrive during teardown before readyState updates.
+    if (!retiring && socket.readyState == WebSocket.open) socket.add(jsonEncode(message));
   }
 }
 
