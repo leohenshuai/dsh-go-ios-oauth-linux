@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: ${{ inputs.diagnostic == true && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 180
     defaults:
       run:
@@ -39,10 +39,17 @@ jobs:
       - name: Install pinned Flutter
         run: |
           set -euo pipefail
-          archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
-          curl --fail --location --retry 3 -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
-          echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            archive="flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+            curl --fail --location --retry 3 -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/$archive"
+            echo "af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+            tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          else
+            archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+            curl --fail --location --retry 3 -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+            echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Resolve locked Flutter dependencies
         run: |
