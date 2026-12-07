@@ -310,6 +310,78 @@ Future<PickedAttachments> _readAttachmentFiles(
   return PickedAttachments(accepted, problem: problem);
 }
 
+// OHOS consumes private native cache files before the channel releases them.
+// Retain its original bounded byte/budget contract; iOS/Android keep spooling.
+Future<PickedAttachments> _readOhosAttachmentFiles(
+  Iterable<_AttachmentFileInput> picked, {
+  required int limit,
+  required int heldBytes,
+}) async {
+  final accepted = <DraftAttachment>[];
+  var usedBytes = heldBytes;
+  String? problem;
+  for (final file in picked) {
+    if (accepted.length >= limit) {
+      problem ??= appL10n.chatAttachmentLimit(maxAttachments);
+      break;
+    }
+    final length = file.lengthSync();
+    if (length != null && length > maxFileBytes) {
+      problem ??= appL10n.stateAttachmentFileLimit(file.name);
+      continue;
+    }
+    if (length != null && usedBytes + length > maxMessageBytes) {
+      problem ??= appL10n.stateAttachmentTotalLimit;
+      continue;
+    }
+    final bytes = BytesBuilder(copy: false);
+    final prefix = Uint8List(12);
+    var prefixLength = 0;
+    String? mediaType;
+    var tooLarge = false;
+    var overMessageBudget = false;
+    try {
+      await for (final chunk in file.readAsByteStream()) {
+        final take = (prefix.length - prefixLength).clamp(0, chunk.length);
+        prefix.setRange(prefixLength, prefixLength + take, chunk);
+        prefixLength += take;
+        mediaType = inlineImageType(Uint8List.sublistView(prefix, 0, prefixLength));
+        final budget = mediaType == null ? maxFileBytes : maxImageBytes;
+        if ((length != null && length > budget) || chunk.length > budget - bytes.length) {
+          tooLarge = true;
+          break;
+        }
+        if (chunk.length > maxMessageBytes - usedBytes - bytes.length) {
+          tooLarge = true;
+          overMessageBudget = true;
+          break;
+        }
+        bytes.add(chunk);
+      }
+    } on Exception {
+      problem ??= appL10n.stateShareReadFailed(file.name);
+      continue;
+    }
+    if (tooLarge) {
+      problem ??= overMessageBudget
+          ? appL10n.stateAttachmentTotalLimit
+          : (mediaType == null
+                ? appL10n.stateAttachmentFileLimit(file.name)
+                : appL10n.stateAttachmentImageLimit(file.name));
+      continue;
+    }
+    final attachment = DraftAttachment(name: file.name, bytes: bytes.takeBytes(), mediaType: mediaType);
+    final issue = attachmentProblem(attachment) ?? attachmentBudgetProblem(usedBytes, attachment);
+    if (issue != null) {
+      problem ??= issue;
+    } else {
+      accepted.add(attachment);
+      usedBytes += attachment.size;
+    }
+  }
+  return PickedAttachments(accepted, problem: problem);
+}
+
 Future<String> _readAttachmentText(_AttachmentFileInput f, {required int maxBytes}) async {
   // Picker metadata can be absent or stale. It is only an early rejection;
   // enforce the byte budget on the stream before retaining each chunk.
@@ -357,7 +429,7 @@ class OhosAttachmentPicker extends DeviceAttachmentPicker {
             problem ??= _nativeAttachmentProblem(entry);
             continue;
           }
-          final selected = await _readAttachmentFiles(
+          final selected = await _readOhosAttachmentFiles(
             [_AttachmentFileInput(entry.name, () => entry.size, entry.readAsByteStream)],
             limit: 1,
             heldBytes: used,
