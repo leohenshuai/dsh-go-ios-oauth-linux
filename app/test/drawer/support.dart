@@ -58,13 +58,17 @@ const sampleFolders = DrawerView(
 
 bool _emojiLoaded = false;
 
-/// Noto Color Emoji under the family [FolderMarkGlyph] names as a fallback,
-/// when the machine has it.
+/// Noto Color Emoji under the family [FolderMarkGlyph] names as a fallback.
+/// CI supplies a pinned face; local Linux keeps its existing system fallback.
 Future<void> loadEmojiFont() async {
   if (_emojiLoaded) return;
-  _emojiLoaded = true;
-  final file = File('/usr/share/fonts/noto/NotoColorEmoji.ttf');
-  if (!file.existsSync()) return;
+  final configured = Platform.environment['DSH_TEST_EMOJI_FONT'];
+  final file = File(configured ?? '/usr/share/fonts/noto/NotoColorEmoji.ttf');
+  if (!file.existsSync()) {
+    if (configured != null) throw StateError('Test emoji font missing: $configured');
+    return;
+  }
   final loader = FontLoader('Noto Color Emoji')..addFont(Future.value(ByteData.view(file.readAsBytesSync().buffer)));
   await loader.load();
+  _emojiLoaded = true;
 }

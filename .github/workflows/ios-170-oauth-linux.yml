@@ -82,6 +82,14 @@ jobs:
             echo 'faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb  NotoSansCJK-Bold.ttc'
           ) > "$font_dir/SHA256SUMS"
           (cd "$font_dir" && shasum -a 256 -c SHA256SUMS)
+          # Folder editor goldens include color emoji. The harness uses the
+          # Noto family explicitly; hosted Ubuntu does not provide its legacy
+          # /usr/share/fonts/noto path. Pin the face as strictly as CJK fonts.
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 \
+            'https://raw.githubusercontent.com/googlefonts/noto-emoji/v2.047/fonts/NotoColorEmoji.ttf' \
+            -o "$font_dir/NotoColorEmoji.ttf"
+          echo "39ee3c587e10e89669b9ff32703261d10d5f9c4dd5ad147b6b5a1c5200591817  $font_dir/NotoColorEmoji.ttf" | shasum -a 256 -c -
+          echo "DSH_TEST_EMOJI_FONT=$font_dir/NotoColorEmoji.ttf" >> "$GITHUB_ENV"
           echo "DSH_TEST_FONT_DIR=$font_dir" >> "$GITHUB_ENV"
       - name: Diagnose bots goldens
         if: inputs.diagnostic == true
@@ -120,6 +128,12 @@ jobs:
         run: |
           set -euo pipefail
           flutter test test/integration/wiring_test.dart test/chat/notice_action_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/subscription-notice-regressions.log"
+      - name: Targeted drawer emoji golden regressions
+        if: inputs.diagnostic != true
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter test test/drawer/drawer_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/drawer-golden-regressions.log"
       - name: Analyze and test Flutter changes
         if: inputs.diagnostic != true
         working-directory: app
