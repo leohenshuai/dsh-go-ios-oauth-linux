@@ -2,6 +2,9 @@ name: iOS 1.7.0 OAuth Linux IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['ios-1.7.0']
+    paths: ['.github/workflows/ios-170-oauth-linux.yml']
 
 permissions:
   contents: read
