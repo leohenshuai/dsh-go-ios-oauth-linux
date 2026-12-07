@@ -4,7 +4,21 @@ import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 const root = new URL('../../../', import.meta.url);
 const files = JSON.parse(readFileSync(new URL('./overrides.json', import.meta.url), 'utf8'));
-const approved = new Set(["runtime/ohos/process/index.mjs", "node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js", "node_modules/@deepseek-ai/dsh-fs-local/lib/index.js", "node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js", "runtime/ohos/process/worker.mjs", "runtime/ohos/process/runtime.mjs", "runtime/ohos/capabilities/snapshot.mjs", "node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js", "node_modules/@deepseek-ai/dsh-bash-sandbox/lib/index.js"]);
+// guest-specialization.py validates this fixed list against every emitted override.
+const approved = new Set([
+  "runtime/ohos/process/index.mjs",
+  "node_modules/@deepseek-ai/dsh-tool-fs/lib/index.js",
+  "node_modules/@deepseek-ai/dsh-fs-local/lib/index.js",
+  "node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js",
+  "runtime/ohos/process/worker.mjs",
+  "runtime/ohos/process/runtime.mjs",
+  "runtime/ohos/capabilities/snapshot.mjs",
+  "node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js",
+  "node_modules/@deepseek-ai/dsh-bash-sandbox/lib/index.js",
+  "runtime/ohos/process/node-command.mjs",
+  "runtime/ohos/process/node-script.mjs",
+  "runtime/ohos/process/node-worker-paths.mjs"
+]);
 if (Object.keys(files).length !== approved.size || Object.entries(files).some(([source, target]) =>
   !approved.has(source) || target !== 'runtime/ios/guest/overrides/' + source)) {
   throw new Error('Guest override manifest differs from the fixed iOS module whitelist');

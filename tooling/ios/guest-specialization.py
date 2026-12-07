@@ -1,4 +1,7 @@
 """Exact iOS-only guest additions."""
+import json
+import re
+
 FILES = ('runtime/ios/guest/preload-selector.cjs', 'runtime/ios/guest/overrides.mjs', 'runtime/ios/guest/bootstrap.mjs', 'runtime/ios/guest/suspended.mjs', 'runtime/ios/guest/native-channel.mjs', 'runtime/ios/guest/channel.mjs', 'runtime/ios/guest/paths.mjs', 'runtime/ios/guest/provider.mjs', 'runtime/ios/guest/route.mjs', 'runtime/ios/guest/file-paths.mjs', 'runtime/ios/guest/delivery.mjs', 'runtime/ios/guest/metadata.mjs', 'runtime/ios/guest/cleanup-budget.mjs', 'runtime/ios/guest/virtual-filesystem.mjs')
 EDITS = {'runtime/ohos/process/index.mjs': (('  get temporaryRoot() { return this.backend.temporaryRoot; }',
                                      '  get temporaryRoot() { return this.backend.temporaryRoot; }\n'
@@ -320,6 +323,20 @@ INPUT_GUARDS = {'runtime/ohos/lifecycle/budget.mjs': ('export class ActiveBudget
                                             '    this.clock = new ActiveBudgetClock(bootId, () => this.#updateNativePolling());'),
  'runtime/ohos/lifecycle/index.mjs': ('Object.defineProperty(globalThis, lifecycleSymbol, { value: coordinator, '
                                       'configurable: false, writable: false });',)}
+def validate_override_manifest(loader, mapping):
+    """Reject whitelist/generator drift before an otherwise valid IPA is built."""
+    declarations = re.findall(rb'const approved = new Set\((\[[\s\S]*?\])\);', loader)
+    if len(declarations) != 1:
+        raise ValueError('iOS override loader must declare one fixed whitelist')
+    approved = json.loads(declarations[0])
+    if (not isinstance(approved, list) or not approved or
+            any(not isinstance(name, str) for name in approved) or len(set(approved)) != len(approved)):
+        raise ValueError('iOS override loader fixed whitelist is invalid')
+    expected = {name: 'runtime/ios/guest/overrides/' + name for name in EDITS}
+    if set(approved) != set(expected) or mapping != expected:
+        raise ValueError('iOS override manifest differs from the fixed loader whitelist')
+
+
 def specialize(name, original):
     data = original
     for before, after in EDITS[name]:

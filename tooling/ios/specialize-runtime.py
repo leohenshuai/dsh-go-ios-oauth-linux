@@ -275,6 +275,10 @@ def specialize(expanded, out, composer):
         target = 'runtime/ios/guest/overrides/' + name
         guest_mapping[name] = target
         guest_overrides[target] = guest.specialize(name, data)
+    guest.validate_override_manifest(
+        (Path(__file__).resolve().parents[2] / 'runtime/ios/guest/overrides.mjs').read_bytes(),
+        guest_mapping,
+    )
     codec = (Path(__file__).resolve().parents[2] / 'runtime/ios/image/ios-sharp.cjs').read_bytes()
     worker_env = (Path(__file__).resolve().parents[2] / WORKER_ENV).read_bytes()
     relocation = {name: (Path(__file__).resolve().parents[2] / name).read_bytes()

@@ -206,6 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tooling/ios/test-oauth-specialization.py -v
+          python3 -B tooling/ios/test-guest-override-manifest.py -v
           python3 -B tooling/ios/test-guest-embedding.py -v
           python3 -B tooling/ios/test-feature-bundle.py -v
           python3 tooling/ios/engine-smoke/test-engine-background.py
@@ -239,6 +240,8 @@ jobs:
           export DSH_OAUTH_RUNTIME="$DSH_TEST_PREFIX"
           export DSH_INSTALL="$DSH_TEST_PREFIX/node_modules/@deepseek-ai/dsh"
           export GOOGLE_PI_DIST="$DSH_TEST_PREFIX/node_modules/@earendil-works/pi-ai/dist"
+          node tooling/ios/check-guest-overrides.mjs "$DSH_TEST_PREFIX"
+          node --test tooling/ios/tests/guest-overrides.test.mjs
           mkdir -p runtime/ohos/process/build
           cp -R "$DSH_TEST_PREFIX/runtime/ohos/process/build/just-bash" runtime/ohos/process/build/
           node --test tooling/ios/guest-tests/route.test.mjs
@@ -261,7 +264,7 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          bash ../tooling/ios/build.sh --release --no-codesign --build-name=1.7.0 --build-number=2 2>&1 | tee "$RUNNER_TEMP/flutter-ios.log"
+          bash ../tooling/ios/build.sh --release --no-codesign --build-name=1.7.0 --build-number=3 2>&1 | tee "$RUNNER_TEMP/flutter-ios.log"
       - name: Validate bundled features and package IPA
         run: |
           set -euo pipefail
