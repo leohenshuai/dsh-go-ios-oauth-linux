@@ -95,6 +95,10 @@ class FakeProviderBackend implements ProviderBackend {
   }
 
   @override
+  Future<ProviderSettings> setSpeedTier(ProviderSpeedTier tier, {int? expectedRevision}) =>
+      Future.error(UnsupportedError('Host speed tiers are not supported'));
+
+  @override
   Future<Map<String, CredentialStatus>> credentials(List<String> refs) async => {
     for (final ref in refs) ref: CredentialStatus(configured: stored.containsKey(ref), writable: true),
   };
