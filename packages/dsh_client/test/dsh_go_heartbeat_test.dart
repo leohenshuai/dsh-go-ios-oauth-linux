@@ -299,7 +299,11 @@ class _HostConnection {
   final WebSocket socket;
   final messages = _Inbox<Map<String, Object?>>();
   final closed = Completer<int?>();
-  void send(Map<String, Object?> message) => socket.add(jsonEncode(message));
+  void send(Map<String, Object?> message) {
+    // A ping already queued in the event loop can arrive while teardown is
+    // closing the peer. A real Host cannot write to a closing WebSocket either.
+    if (socket.readyState == WebSocket.open) socket.add(jsonEncode(message));
+  }
 }
 
 class _Inbox<T> {
