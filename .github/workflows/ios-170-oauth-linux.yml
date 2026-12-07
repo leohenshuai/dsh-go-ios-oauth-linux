@@ -1,0 +1,120 @@
+name: iOS 1.7.0 OAuth Linux IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-170-oauth-linux-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      FLUTTER_VERSION: 3.47.7
+      FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - name: Install pinned Flutter
+        run: |
+          set -euo pipefail
+          archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+          echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve locked Flutter dependencies
+        run: |
+          set -euo pipefail
+          python3 app/tool/l10n_merge.py --no-gen
+          python3 app/tool/guide_sync.py
+          cd app
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+      - name: Check OAuth and Linux contracts
+        run: |
+          set -euo pipefail
+          python3 -B tooling/ios/test-oauth-specialization.py -v
+          python3 -B tooling/ios/test-guest-embedding.py -v
+          python3 -B tooling/ios/test-feature-bundle.py -v
+          python3 tooling/ios/engine-smoke/test-engine-background.py
+          node tooling/ios/guest-tests/toolchain-static.mjs
+          node tooling/ios/guest-tests/toolchain.mjs
+          node --test tooling/ios/guest-tests/root-grants.test.mjs
+      - name: Analyze and test Flutter changes
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter analyze lib/state/subscriptions_state.dart lib/ui/providers/subscription_sheet.dart lib/ui/chat/usage_sheet.dart lib/ui/engine/linux_section.dart
+          flutter test test/providers/subscriptions_test.dart test/providers/subscription_poll_owner_test.dart test/providers/subscription_error_test.dart test/providers/subscription_copy_retry_test.dart test/engine/linux_section_test.dart
+      - name: Prepare pinned native engine
+        run: |
+          set -euo pipefail
+          bash tooling/ios/prepare-engine.sh 2>&1 | tee "$RUNNER_TEMP/prepare.log"
+      - name: Test OAuth against the composed engine
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/oauth-runtime"
+          unzip -q app/ios/Engine/runtime.zip -d "$RUNNER_TEMP/oauth-runtime"
+          export DSH_TEST_PREFIX="$RUNNER_TEMP/oauth-runtime/files"
+          export DSH_OAUTH_RUNTIME="$DSH_TEST_PREFIX"
+          export DSH_INSTALL="$DSH_TEST_PREFIX/node_modules/@deepseek-ai/dsh"
+          export GOOGLE_PI_DIST="$DSH_TEST_PREFIX/node_modules/@earendil-works/pi-ai/dist"
+          mkdir -p runtime/ohos/process/build
+          cp -R "$DSH_TEST_PREFIX/runtime/ohos/process/build/just-bash" runtime/ohos/process/build/
+          node --test tooling/ios/guest-tests/route.test.mjs
+          node --test --test-concurrency=1 app/tool/engine_auth/*.test.mjs
+      - name: Install iSH build tools
+        run: |
+          set -euo pipefail
+          brew install llvm lld
+          python3 -m venv "$RUNNER_TEMP/ish-tools"
+          "$RUNNER_TEMP/ish-tools/bin/pip" install meson==1.7.2 ninja==1.11.1.4
+          echo "$RUNNER_TEMP/ish-tools/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+      - name: Compile iSH device frameworks
+        run: |
+          set -euo pipefail
+          bash tooling/ios/build-guest-addon.sh iphoneos app/ios/Engine/build/iphoneos/guest 2>&1 | tee "$RUNNER_TEMP/ish-device.log"
+      - name: Build unsigned iOS application
+        working-directory: app
+        run: |
+          set -euo pipefail
+          bash ../tooling/ios/build.sh --release --no-codesign --build-name=1.7.0 --build-number=2 2>&1 | tee "$RUNNER_TEMP/flutter-ios.log"
+      - name: Validate bundled features and package IPA
+        run: |
+          set -euo pipefail
+          python3 tooling/ios/check-feature-bundle.py app/build/ios/iphoneos/Runner.app
+          mkdir -p out/Payload
+          cp -R app/build/ios/iphoneos/Runner.app out/Payload/
+          cd out
+          zip -qry dsh-go-1.7.0-oauth-linux-unsigned.ipa Payload
+          shasum -a 256 dsh-go-1.7.0-oauth-linux-unsigned.ipa > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-1.7.0-oauth-linux-unsigned
+          path: |
+            out/dsh-go-1.7.0-oauth-linux-unsigned.ipa
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-170-oauth-linux-logs
+          path: ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
