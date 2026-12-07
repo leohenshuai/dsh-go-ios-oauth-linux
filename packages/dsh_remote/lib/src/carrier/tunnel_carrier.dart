@@ -725,6 +725,11 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadStreamCar
   static Stream<List<int>> _workspaceFileChunks(Stream<List<int>> source, int size) async* {
     final pending = BytesBuilder(copy: false);
     await for (final input in source) {
+      // BytesBuilder converts to Uint8List, which would silently wrap invalid
+      // integers before the upload loop can validate them.
+      if (input.any((byte) => byte < 0 || byte > 255)) {
+        throw const DshRemoteException('INVALID_MESSAGE', 'Invalid workspace upload bytes.');
+      }
       var at = 0;
       while (at < input.length) {
         final room = size - pending.length;
