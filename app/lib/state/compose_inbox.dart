@@ -58,8 +58,9 @@ class ComposeRequest {
   /// Start dictation instead of showing the keyboard.
   final bool voice;
 
-  /// Imports native cache paths into independently owned, disk-backed drafts,
-  /// then consumes the native share slots. Only inline images enter memory.
+  /// Imports native cache paths into independently owned drafts, then consumes
+  /// the native share slots. OHOS leases keep bounded memory-backed bytes;
+  /// other platforms spool ordinary files to disk and retain inline images.
   /// [heldBytes]/[maxBytes] constrain retained heap bytes; the web bridge also
   /// checks its own bounded base64 carrier before reading ordinary files.
   static Future<ComposeRequest> fromShare(
@@ -80,10 +81,19 @@ class ComposeRequest {
         }
         DraftAttachment? attachment;
         try {
-          // Copy to an owned spool before acknowledging/deleting native slots.
-          attachment = read == null
-              ? await DraftAttachment.fromStream(file.name, File(file.path).openRead())
-              : DraftAttachment.sniff(file.name, await read(file.path));
+          // OHOS leases retain their bounded in-memory bytes contract. Reject
+          // by metadata before reading, and copy bytes before the native ACK.
+          final ownedOhos = share.consumption != null;
+          if (ownedOhos && read == null && used + await File(file.path).length() > maxBytes) {
+            problems.add(appL10n.stateAttachmentTotalLimit);
+            continue;
+          }
+          // Other platforms copy to an owned spool before deleting native slots.
+          attachment = read != null
+              ? DraftAttachment.sniff(file.name, await read(file.path))
+              : ownedOhos
+              ? DraftAttachment.sniff(file.name, await File(file.path).readAsBytes())
+              : await DraftAttachment.fromStream(file.name, File(file.path).openRead());
           final problem = attachmentProblem(attachment) ?? attachmentBudgetProblem(used, attachment, limit: maxBytes);
           if (problem != null) {
             problems.add(problem);
