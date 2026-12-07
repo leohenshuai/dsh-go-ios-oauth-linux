@@ -288,6 +288,8 @@ void main() {
     await tester.pump();
     expect((await container.read(speedTierProvider.future))?.speedTier, ProviderSpeedTier.standard);
     expect(backend.readAttempts, 2);
+    // Flush Riverpod's zero-delay refresh scheduled by the change event.
+    await tester.pumpAndSettle();
   });
 
   test('state reads host settings, follows events and never carries another host tier', () async {
