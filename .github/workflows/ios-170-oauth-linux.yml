@@ -76,7 +76,7 @@ jobs:
           node tooling/ios/guest-tests/toolchain-static.mjs
           node tooling/ios/guest-tests/toolchain.mjs
           node --test tooling/ios/guest-tests/root-grants.test.mjs
-          node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
+          node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
       - name: Analyze and test Flutter changes
         working-directory: app
         run: |
@@ -102,6 +102,7 @@ jobs:
           mkdir -p runtime/ohos/process/build
           cp -R "$DSH_TEST_PREFIX/runtime/ohos/process/build/just-bash" runtime/ohos/process/build/
           node --test tooling/ios/guest-tests/route.test.mjs
+          node --test runtime/tests/piai-speed-tier.test.mjs
           node --test --test-concurrency=1 app/tool/engine_auth/*.test.mjs
       - name: Install iSH build tools
         run: |
