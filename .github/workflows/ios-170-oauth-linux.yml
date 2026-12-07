@@ -28,6 +28,9 @@ jobs:
       run:
         shell: bash
     env:
+      # Exact time-label goldens were authored in UTC+08:00 (10:00:14,
+      # not the hosted runner's UTC 02:00:14). Pin the test process timezone.
+      TZ: Asia/Shanghai
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       FLUTTER_VERSION: 3.47.7
       FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
@@ -90,6 +93,21 @@ jobs:
           git fetch --depth=1 origin 02c19cb6e11a48d751762bda7aed4b78545a9114
           git diff 02c19cb6e11a48d751762bda7aed4b78545a9114 HEAD -- lib/ui/bots test/bots test/support/test_fonts.dart test/shell/golden_harness.dart
           flutter test test/bots/bots_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/bots-golden.log"
+      - name: Targeted run information timezone and golden regressions
+        if: inputs.diagnostic != true
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime, os, time
+          time.tzset()
+          local = datetime.datetime.fromtimestamp(1792720800)
+          assert os.environ['TZ'] == 'Asia/Shanghai'
+          assert local.isoformat() == '2026-10-23T10:00:00', local
+          assert time.localtime(1792720800).tm_gmtoff == 28800
+          print('Golden fixture timezone verified: UTC+08:00, 10:00:00')
+          PY
+          flutter test test/chat/run_info_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/run-info-regressions.log"
       - name: Targeted attachment compatibility regressions
         if: inputs.diagnostic != true
         working-directory: app
@@ -122,6 +140,9 @@ jobs:
       run:
         shell: bash
     env:
+      # Exact time-label goldens were authored in UTC+08:00 (10:00:14,
+      # not the hosted runner's UTC 02:00:14). Pin the test process timezone.
+      TZ: Asia/Shanghai
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       FLUTTER_VERSION: 3.47.7
       FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
