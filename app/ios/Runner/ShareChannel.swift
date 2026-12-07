@@ -142,6 +142,7 @@ final class ShareChannel {
       try FileManager.default.copyItem(at: source, to: target)
       return description(target, mime: mime)
     } catch {
+      try? FileManager.default.removeItem(at: target)
       return nil
     }
   }

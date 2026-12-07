@@ -1,3 +1,5 @@
+import 'dart:async';
+
 /// A file published by the Host into the session's current workspace.
 /// Unlike a staged attachment, it has no file receipt to pass to a prompt.
 class WorkspaceUploadedFile {
@@ -6,6 +8,13 @@ class WorkspaceUploadedFile {
   final String name;
   final String path;
   final int bytes;
+}
+
+/// Optional file-stream capability. The carrier keeps its own wire ceiling;
+/// that ceiling is not the chat attachment picker admission policy.
+abstract interface class WorkspaceUploadStreamCarrier implements WorkspaceUploadCarrier {
+  Future<WorkspaceUploadedFile> uploadWorkspaceFileStream(
+    String sessionId, Stream<List<int>> source, {required int length, required String name});
 }
 
 /// Optional carrier support for uploading directly to a session's workspace.

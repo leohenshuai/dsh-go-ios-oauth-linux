@@ -26,6 +26,40 @@ import 'session_api.dart';
 /// Settings namespace (Loader entry id) of the pi-ai adapter.
 const String piAiSettingsNs = 'llm-pi-ai';
 
+/// Host-global requested speed, shared by pi-ai and official ChatGPT auth.
+/// This expresses request intent, not proof of server-side acceleration.
+enum ProviderSpeedTier {
+  standard,
+  fast,
+  ultrafast;
+
+  String get wire => name;
+
+  static ProviderSpeedTier? fromWire(Object? value) {
+    for (final tier in values) {
+      if (tier.wire == value) return tier;
+    }
+    return null;
+  }
+}
+
+/// A model's explicit override. Null/absent inherits the Host-global tier;
+/// standard explicitly disables acceleration for this model.
+enum ProviderServiceTier {
+  standard,
+  priority,
+  ultrafast;
+
+  String get wire => name;
+
+  static ProviderServiceTier? fromWire(Object? value) {
+    for (final tier in values) {
+      if (tier.wire == value) return tier;
+    }
+    return null;
+  }
+}
+
 /// Wire protocols a hand-declared route may name (`supportedProtocols()` of
 /// `dsh-llm-pi-ai`, most-reached first).
 enum ProviderApi {
@@ -134,6 +168,14 @@ class ProviderModelSpec {
   final Map<String, Object?> extra;
 
   String get label => (name == null || name!.trim().isEmpty) ? id : name!;
+
+  ProviderServiceTier? get serviceTier => ProviderServiceTier.fromWire(extra['serviceTier']);
+
+  /// Null removes the override and resumes inheritance. Other fields survive.
+  ProviderModelSpec withServiceTier(ProviderServiceTier? tier) => ProviderModelSpec(
+    id: id, name: name, contextWindow: contextWindow, maxTokens: maxTokens, input: input,
+    extra: {...extra}..remove('serviceTier')..addAll(tier == null ? {} : {'serviceTier': tier.wire}),
+  );
 
   /// `reasoningEfforts`: each thinking level the model offers, with the value
   /// sent for it (the level's own name unless configured otherwise; null only
@@ -256,6 +298,14 @@ class ModelOverride {
   /// Fields this client does not model (`compat`, `reasoningEfforts`, …),
   /// kept verbatim.
   final Map<String, Object?> extra;
+
+  /// Null inherits the Host-global tier; standard is an explicit opt-out.
+  ProviderServiceTier? get serviceTier => ProviderServiceTier.fromWire(extra['serviceTier']);
+
+  ModelOverride withServiceTier(ProviderServiceTier? tier) => ModelOverride(
+    name: name, contextWindow: contextWindow, maxTokens: maxTokens, input: input,
+    extra: {...extra}..remove('serviceTier')..addAll(tier == null ? {} : {'serviceTier': tier.wire}),
+  );
 
   /// Says nothing — the entry can go.
   bool get isEmpty =>
@@ -380,6 +430,8 @@ class ProviderSettings {
     this.writable = true,
     this.userRoutes = const {},
     this.baseRoutes = const {},
+    this.speedTier = ProviderSpeedTier.standard,
+    this.supportsSpeedTier = false,
   });
 
   factory ProviderSettings.fromSection(SettingsSection section) {
@@ -391,9 +443,15 @@ class ProviderSettings {
       writable: section.writable,
       userRoutes: routes(section.user),
       baseRoutes: routes(section.base),
+      speedTier: ProviderSpeedTier.fromWire(section.value['speedTier']) ?? ProviderSpeedTier.standard,
+      supportsSpeedTier: section.hasField('speedTier') && ProviderSpeedTier.fromWire(section.value['speedTier']) != null,
     );
   }
 
+  final ProviderSpeedTier speedTier;
+
+  /// False for older Hosts; callers should not offer a speed control there.
+  final bool supportsSpeedTier;
   final List<ProviderProfile> profiles;
   final int revision;
   final bool writable;
@@ -419,7 +477,7 @@ class ProviderSettings {
 /// One `llm/discoverModels` candidate: metadata the endpoint advertised, for
 /// the user to adopt. Nothing is stored.
 class DiscoveredModel {
-  const DiscoveredModel({required this.id, this.name, this.contextWindow, this.maxTokens, this.inputModalities});
+  const DiscoveredModel({required this.id, this.name, this.contextWindow, this.maxTokens, this.inputModalities, this.declaresUltrafast = false});
 
   static DiscoveredModel? fromJson(Object? json) {
     final map = asMap(json);
@@ -432,6 +490,10 @@ class DiscoveredModel {
       contextWindow: asInt(map['contextWindow']),
       maxTokens: asInt(map['maxTokens']),
       inputModalities: input?.whereType<String>().toList(growable: false),
+      declaresUltrafast: [
+        for (final row in asListOrEmpty(map['service_tiers'])) asString(asMap(row)?['id']),
+        ...asListOrEmpty(map['additional_speed_tiers']).whereType<String>(),
+      ].any((tier) => tier?.toLowerCase() == 'ultrafast'),
     );
   }
 
@@ -441,6 +503,9 @@ class DiscoveredModel {
   final int? maxTokens;
   final List<String>? inputModalities;
 
+  /// A catalog declaration only, not proof of entitlement or actual routing.
+  final bool declaresUltrafast;
+
   /// As a `models` entry (the official page's `adopt`). A name equal to the
   /// id adds nothing and is dropped.
   ProviderModelSpec toSpec() => ProviderModelSpec(
@@ -449,6 +514,7 @@ class DiscoveredModel {
     contextWindow: contextWindow,
     maxTokens: maxTokens,
     input: inputModalities,
+    extra: {if (declaresUltrafast) 'additional_speed_tiers': ['ultrafast']},
   );
 }
 
@@ -501,6 +567,15 @@ extension ProvidersApi on DshClient {
     if (read != null) return (await read) as ProviderSettings?;
     final section = await settingsSection(piAiSettingsNs);
     return section == null ? null : ProviderSettings.fromSection(section);
+  }
+
+  /// Changes only llm-pi-ai.speedTier, atomically, with the standard Host
+  /// revision precondition. Remote validation/conflict errors are not hidden.
+  Future<ProviderSettings> setProviderSpeedTier(ProviderSpeedTier speedTier, {int? expectedRevision}) async {
+    final section = await mutateSettings(piAiSettingsNs, [
+      SettingsOp.set(['speedTier'], speedTier.wire),
+    ], expectedRevision: expectedRevision);
+    return ProviderSettings.fromSection(section);
   }
 
   /// Writes the whole [profile] at `providers.<route>` (create or replace).

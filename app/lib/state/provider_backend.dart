@@ -17,6 +17,10 @@ abstract class ProviderBackend {
   /// The pi-ai section; null when the engine does not mount the adapter.
   Future<ProviderSettings?> read();
 
+  /// Host-global preference; older/fake backends explicitly reject writes.
+  Future<ProviderSettings> setSpeedTier(ProviderSpeedTier tier, {int? expectedRevision}) =>
+      Future.error(UnsupportedError('Host speed tiers are not supported'));
+
   Future<Map<String, CredentialStatus>> credentials(List<String> refs);
 
   /// Routes currently registered with the LLM service (`llm/listProviders`).
@@ -52,12 +56,7 @@ abstract class ProviderBackend {
 
   /// Drops one model override, back to the catalog's figure. [last] also
   /// removes the then-empty `modelOverrides` dict.
-  Future<ProviderSettings> clearModelOverride(
-    String route,
-    String modelId, {
-    bool last = false,
-    int? expectedRevision,
-  });
+  Future<ProviderSettings> clearModelOverride(String route, String modelId, {bool last = false, int? expectedRevision});
 
   Future<void> storeKey(String ref, String key);
 
@@ -97,6 +96,10 @@ class ClientProviderBackend implements ProviderBackend {
 
   @override
   Future<ProviderSettings?> read() => client.providerSettings();
+
+  @override
+  Future<ProviderSettings> setSpeedTier(ProviderSpeedTier tier, {int? expectedRevision}) =>
+      client.setProviderSpeedTier(tier, expectedRevision: expectedRevision);
 
   @override
   Future<Map<String, CredentialStatus>> credentials(List<String> refs) => client.describeCredentials(refs);

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/providers_state.dart';
+import '../../state/speed_tier_state.dart';
 import '../common/app_dialog.dart';
 import '../common/expand_reveal.dart';
 import '../common/list_page_row.dart';
@@ -66,10 +67,19 @@ class _ProviderDetailPageState extends ConsumerState<ProviderDetailPage> {
 
   /// 模型设置, saved on the spot (only the `models` list is written).
   void _editModel(CustomProvider provider, ProviderModelSpec model) => _push(
-    ProviderModelPage(
-      model: model,
-      defaults: provider.defaults,
-      onSave: (edited) => ref.read(providerActionsProvider).saveModel(provider, edited),
+    Consumer(
+      builder: (context, ref, _) {
+        final settings = ref.watch(speedTierProvider);
+        return ProviderModelPage(
+          model: model,
+          defaults: provider.defaults,
+          api: provider.api,
+          provider: provider.id,
+          baseUrl: provider.baseUrl,
+          supportsSpeedTier: !settings.isLoading && !settings.hasError && settings.value?.supportsSpeedTier == true,
+          onSave: (edited) => ref.read(providerActionsProvider).saveModel(provider, edited),
+        );
+      },
     ),
   );
 

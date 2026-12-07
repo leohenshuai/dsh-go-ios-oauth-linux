@@ -1231,7 +1231,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         _toast(chatErrorText(e, action: appL10n.chatReadFailed));
         return;
       }
-      if (!ownsDraft()) return;
+      if (!ownsDraft()) {
+        for (final attachment in picked.attachments) { await attachment.dispose(); }
+        return;
+      }
       _addDrafts(picked.attachments, problem: picked.problem);
     } finally {
       hostChanges.close();
@@ -1262,11 +1265,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       final p = attachmentProblem(a) ?? attachmentBudgetProblem(heldBytes, a);
       if (p != null) {
         problem ??= p;
+        unawaited(a.dispose());
       } else if (ok.length < room) {
         ok.add(a);
-        heldBytes += a.size;
+        heldBytes += a.memoryBytes;
       } else {
         problem ??= appL10n.chatAttachmentLimit(maxAttachments);
+        unawaited(a.dispose());
       }
     }
     if (ok.isNotEmpty) {
@@ -1284,6 +1289,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       ],
     );
     _saveDraft();
+    unawaited(a.dispose());
   }
 
   void _toast(String message) {
@@ -2147,6 +2153,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     child: _HeaderAside(
                       aside: typing,
                       child: ChatHeader(
+                        speedSelection: sessionId == null ? pendingModel : chat?.model,
                         scrolledUnder: sessionId == null ? null : _scrolledUnder,
                         title: title,
                         status: status,

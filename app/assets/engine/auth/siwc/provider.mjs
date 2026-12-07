@@ -25,6 +25,10 @@ const [
   import(new URL('utils/event-stream.js', piAi).href),
 ])
 const { _iterSSEMessages } = hostRequire('openai/streaming')
+// One request policy for API-key, generic OAuth and official ChatGPT routes.
+const { serviceTierForModel, catalogDeclaresUltrafast, codexRoutingHint } = await import(
+  pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-llm-pi-ai')).href
+)
 
 const PROVIDER = 'openai-siwc'
 const BASE_URL = 'https://api.openai.com/v1'
@@ -307,10 +311,11 @@ async function* decodeResponse(response, request, model) {
   yield { type: 'finish', reason: { kind: tools.length ? 'tool-calls' : 'stop' }, ...(replayState ? { replayState } : {}) }
 }
 
-export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefined, fetch = globalThis.fetch }) {
+export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefined, getSpeedSettings = () => undefined, fetch = globalThis.fetch }) {
   let account = new AbortController()
   let catalog = new AbortController()
   let catalogModels
+  let catalogUltrafast = new Set()
   let disposed = false
 
   async function request(path, signal, body) {
@@ -338,7 +343,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
         ...attributionHeaders(),
         Authorization: 'Bearer ' + token,
         Accept: body ? 'text/event-stream' : 'application/json',
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(body ? { 'Content-Type': 'application/json', 'x-codex-routing-hint': codexRoutingHint(payload) } : {}),
       },
       ...(body ? { body: JSON.stringify(payload) } : {}),
     })
@@ -378,9 +383,11 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
         const models = result?.models
         if (!Array.isArray(models)) throw new LlmError('Invalid OpenAI model catalog.', 'INVALID_CATALOG')
         const listed = new Map()
+        const ultrafast = new Set()
         for (const row of models) {
           if (row?.visibility !== 'list' || typeof row.slug !== 'string' || !row.slug.trim() || listed.has(row.slug)) continue
           const id = row.slug
+          if (catalogDeclaresUltrafast(row)) ultrafast.add(id.toLowerCase())
           const name = typeof row.display_name === 'string' && row.display_name.trim() ? row.display_name : id
           const reasoning = reasoningProfile(row)
           const contextWindow = row.context_window
@@ -390,6 +397,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
             ...(Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { context: { contextWindow } } : {}),
           })
         }
+        catalogUltrafast = ultrafast
         catalogModels = listed
         return [...listed.values()]
       } catch (error) {
@@ -452,7 +460,14 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
       let accessToken
       try {
         signal.throwIfAborted()
-        const { response, token, scope } = await request('/responses', signal, (scope) => responsesBody(model, options, scope, readImage))
+        const speedTier = getSpeedSettings()?.speedTier ?? 'standard'
+        const declared = catalogUltrafast.has(model.id.toLowerCase())
+        const serviceTier = serviceTierForModel({ ...model, ...(declared ? { additional_speed_tiers: ['ultrafast'] } : {}) }, speedTier)
+        const { response, token, scope } = await request('/responses', signal, async (scope) => {
+          const body = await responsesBody(model, options, scope, readImage)
+          if (serviceTier !== undefined) body.service_tier = serviceTier
+          return body
+        })
         accessToken = token
         const contentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
         // The direct subscription route can omit this header on otherwise valid SSE.
@@ -480,6 +495,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
       catalog.abort()
       account.abort()
       catalogModels = undefined
+      catalogUltrafast.clear()
       unregister()
     },
     invalidate({ stopRequests = true } = {}) {
@@ -491,6 +507,7 @@ export function registerSiwcProvider({ llm, oauth, getAttachments = () => undefi
         account = new AbortController()
       }
       catalogModels = undefined
+      catalogUltrafast.clear()
       unregister.replace([PROVIDER])
     },
   }

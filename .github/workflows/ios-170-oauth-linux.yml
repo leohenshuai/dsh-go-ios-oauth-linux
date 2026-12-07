@@ -76,12 +76,16 @@ jobs:
           node tooling/ios/guest-tests/toolchain-static.mjs
           node tooling/ios/guest-tests/toolchain.mjs
           node --test tooling/ios/guest-tests/root-grants.test.mjs
+          node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
       - name: Analyze and test Flutter changes
         working-directory: app
         run: |
           set -euo pipefail
-          flutter analyze lib/state/subscriptions_state.dart lib/ui/providers/subscription_sheet.dart lib/ui/chat/usage_sheet.dart lib/ui/engine/linux_section.dart
-          flutter test test/providers/subscriptions_test.dart test/providers/subscription_poll_owner_test.dart test/providers/subscription_error_test.dart test/providers/subscription_copy_retry_test.dart test/engine/linux_section_test.dart
+          flutter analyze
+          flutter test
+          for package in dsh_client dsh_remote; do
+            (cd "../packages/$package" && dart pub get && dart analyze && dart test)
+          done
       - name: Prepare pinned native engine
         run: |
           set -euo pipefail

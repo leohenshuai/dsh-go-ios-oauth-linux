@@ -55745,6 +55745,204 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'操作未完成，请查看引擎状态和日志；当前模式以本页为准。'**
   String get workspaceRecoveryFailed;
+  /// No description provided for @speedTierTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'速度档位'**
+  String get speedTierTitle;
+
+  /// No description provided for @speedTierDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'了解详情'**
+  String get speedTierDetails;
+
+  /// No description provided for @speedTierStandardShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'正常速度'**
+  String get speedTierStandardShort;
+
+  /// No description provided for @speedTierFastShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求优先处理'**
+  String get speedTierFastShort;
+
+  /// No description provided for @speedTierUltraShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持时请求更高优先级'**
+  String get speedTierUltraShort;
+
+  /// No description provided for @speedTierBillingShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'可能产生额外费用，由供应商和账号决定；不保证加速。'**
+  String get speedTierBillingShort;
+
+  /// No description provided for @speedTierOverrideShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型有单独档位，不随主机更改。'**
+  String get speedTierOverrideShort;
+
+  /// No description provided for @speedTierFallbackShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型的极速请求默认降为快速。'**
+  String get speedTierFallbackShort;
+
+  /// No description provided for @speedTierUnsupportedShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型不支持速度参数。'**
+  String get speedTierUnsupportedShort;
+
+  /// No description provided for @speedTierStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get speedTierStandard;
+
+  /// No description provided for @speedTierFast.
+  ///
+  /// In zh, this message translates to:
+  /// **'快速'**
+  String get speedTierFast;
+
+  /// No description provided for @speedTierUltrafast.
+  ///
+  /// In zh, this message translates to:
+  /// **'极速'**
+  String get speedTierUltrafast;
+
+  /// No description provided for @speedTierHostScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有对话'**
+  String get speedTierHostScope;
+
+  /// No description provided for @speedTierHostHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'更改当前主机的全局请求偏好，对此主机上的所有对话后续请求生效，不是仅此对话。模型的显式档位优先。'**
+  String get speedTierHostHint;
+
+  /// No description provided for @speedTierStandardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准速度，不请求优先服务。'**
+  String get speedTierStandardHint;
+
+  /// No description provided for @speedTierFastHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'为支持的模型请求优先服务；不改变思考深度。'**
+  String get speedTierFastHint;
+
+  /// No description provided for @speedTierUltraHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅 gpt-6-astra 系列或目录明确声明支持的 GPT 模型请求极速服务；其他 GPT 和 xAI 降为快速（优先服务）。'**
+  String get speedTierUltraHint;
+
+  /// No description provided for @speedTierModelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型速度覆盖'**
+  String get speedTierModelTitle;
+
+  /// No description provided for @speedTierInherit.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用主机档位'**
+  String get speedTierInherit;
+
+  /// No description provided for @speedTierModelHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型显式档位优先于主机；清除覆盖可恢复继承。仅支持 GPT Responses/Codex 和 xAI 的相应协议，其他供应商不添加速度参数。'**
+  String get speedTierModelHint;
+
+  /// No description provided for @speedTierDowngrade.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模型未声明支持极速服务，请求将降为快速（优先服务），不会修改思考深度。'**
+  String get speedTierDowngrade;
+
+  /// No description provided for @speedTierUnsupportedModel.
+  ///
+  /// In zh, this message translates to:
+  /// **'此供应商/协议不支持速度参数，不会应用加速。可清除已有覆盖恢复使用主机档位。'**
+  String get speedTierUnsupportedModel;
+
+  /// No description provided for @speedTierOverrideActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模型已有显式速度覆盖：更改主机档位不会覆盖它。请在模型设置中清除覆盖以恢复继承。'**
+  String get speedTierOverrideActive;
+
+  /// No description provided for @speedTierUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前主机尚未提供速度档位，或连接状态未确认。'**
+  String get speedTierUnavailable;
+
+  /// No description provided for @speedTierReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'此主机设置只读，无法更改速度档位。'**
+  String get speedTierReadOnly;
+
+  /// No description provided for @speedTierBillingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'这是请求偏好，不保证服务端加速；可用性与额外费用由供应商及账号决定。OAuth 登录与思考深度保持不变。'**
+  String get speedTierBillingHint;
+
+  /// No description provided for @speedTierRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试读取'**
+  String get speedTierRetry;
+
+  /// No description provided for @speedTierModelStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型：标准，不添加速度参数。'**
+  String get speedTierModelStandard;
+
+  /// No description provided for @speedTierModelPriority.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型：请求快速（优先服务），思考深度保持不变。'**
+  String get speedTierModelPriority;
+
+  /// No description provided for @speedTierModelUltrafast.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模型：请求极速服务，思考深度保持不变。'**
+  String get speedTierModelUltrafast;
+
+  /// No description provided for @speedTierGptFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前 GPT 模型：极速默认降为快速（优先服务）；仅当主机目录明确声明支持极速服务时才使用极速。以主机目录判定为准。'**
+  String get speedTierGptFallback;
+
+  /// No description provided for @speedTierXaiFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前 xAI 模型：极速降为快速（优先服务），不会发送极速参数。'**
+  String get speedTierXaiFallback;
+
+  /// No description provided for @speedTierSiwcScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方 ChatGPT 路线仅使用主机全局档位，不使用 pi-ai 的单模型覆盖。'**
+  String get speedTierSiwcScope;
+
 }
 
 class _L10nDelegate extends LocalizationsDelegate<L10n> {

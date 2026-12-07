@@ -32041,4 +32041,114 @@ class L10nEn extends L10n {
   @override
   String get workspaceRecoveryFailed =>
       'Operation didn’t finish. Check engine status and logs; this page reflects the active mode.';
+  @override
+  String get speedTierTitle => 'Speed tier';
+
+  @override
+  String get speedTierDetails => 'Learn more';
+
+  @override
+  String get speedTierStandardShort => 'Normal speed';
+
+  @override
+  String get speedTierFastShort => 'Request priority processing';
+
+  @override
+  String get speedTierUltraShort => 'Request higher priority where supported';
+
+  @override
+  String get speedTierBillingShort =>
+      'Extra charges may apply, depending on your provider and account. Faster service is not guaranteed.';
+
+  @override
+  String get speedTierOverrideShort => 'This model has its own tier; host changes do not apply.';
+
+  @override
+  String get speedTierFallbackShort => 'Ultrafast requests for this model default to Fast.';
+
+  @override
+  String get speedTierUnsupportedShort => 'This model does not support speed parameters.';
+
+  @override
+  String get speedTierStandard => 'Standard';
+
+  @override
+  String get speedTierFast => 'Fast';
+
+  @override
+  String get speedTierUltrafast => 'Ultrafast';
+
+  @override
+  String get speedTierHostScope => 'All chats';
+
+  @override
+  String get speedTierHostHint =>
+      'Changes this host\'s global request preference for subsequent requests in all its chats, not just this conversation. Explicit model overrides take precedence.';
+
+  @override
+  String get speedTierStandardHint => 'Standard speed; do not request priority service.';
+
+  @override
+  String get speedTierFastHint => 'Request priority on supported models without changing reasoning effort.';
+
+  @override
+  String get speedTierUltraHint =>
+      'Only gpt-6-astra models or GPT models explicitly declared by the catalog use ultrafast. Other GPT models and xAI fall back to Fast (priority).';
+
+  @override
+  String get speedTierModelTitle => 'Model speed override';
+
+  @override
+  String get speedTierInherit => 'Use host tier';
+
+  @override
+  String get speedTierModelHint =>
+      'Explicit model tiers override the host; clear the override to inherit again. Supported GPT Responses/Codex and xAI protocols only; no speed parameter is added for other providers.';
+
+  @override
+  String get speedTierDowngrade =>
+      'This model has not declared Ultrafast support. Requests fall back to Fast (priority), without changing reasoning effort.';
+
+  @override
+  String get speedTierUnsupportedModel =>
+      'This provider/protocol does not support speed parameters; no acceleration is applied. Clear an existing override to inherit the host tier.';
+
+  @override
+  String get speedTierOverrideActive =>
+      'This model has an explicit speed override. Changing the host tier does not replace it. Clear it in model settings to inherit again.';
+
+  @override
+  String get speedTierUnavailable => 'This host has not exposed speed tiers, or its connection is not confirmed.';
+
+  @override
+  String get speedTierReadOnly => 'This host\'s settings are read-only. Its speed tier cannot be changed.';
+
+  @override
+  String get speedTierBillingHint =>
+      'A request preference, not a guarantee of faster service. Availability and extra charges depend on your provider and account. OAuth sign-in and reasoning effort are unchanged.';
+
+  @override
+  String get speedTierRetry => 'Retry reading';
+
+  @override
+  String get speedTierModelStandard => 'Current model: Standard; no speed parameter is added.';
+
+  @override
+  String get speedTierModelPriority => 'Current model: request Fast (priority), with reasoning effort unchanged.';
+
+  @override
+  String get speedTierModelUltrafast => 'Current model: request Ultrafast, with reasoning effort unchanged.';
+
+  @override
+  String get speedTierGptFallback =>
+      'Current GPT model: Ultrafast defaults to Fast (priority), unless the host catalog explicitly declares Ultrafast support. The host catalog makes the final determination.';
+
+  @override
+  String get speedTierXaiFallback =>
+      'Current xAI model: Ultrafast falls back to Fast (priority); ultrafast is not sent.';
+
+  @override
+  String get speedTierSiwcScope =>
+      'The official ChatGPT route uses only the host-wide tier, not pi-ai per-model overrides.';
+
 }

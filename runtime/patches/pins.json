@@ -599,8 +599,8 @@
     "ohos-attachment-diagnostic.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "075492b843bea4eac60d4e8db13864a10223fb3579f0b2bbcca8470face12295",
-          "before": "b7e849023dcc8a6c278e5de11fcc18cdfc570d4d1f0585eb3aa4c25c27772fd9"
+          "after": "148b37758190f4039cf3602c27d77d7a2055799ae4717f59910ee78549686f89",
+          "before": "e064a416296b0e240ce13f687a43ee1b9acbe93a164c97be4a00b5c4e1b31d81"
         }
       }
     },
@@ -747,8 +747,8 @@
     "ohos-piai-text-preabort.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "b61fbd7c26e68f5b2403e3cd87355e1bcd04b0f3ba09861fab8f0ba842e4f9ff",
-          "before": "075492b843bea4eac60d4e8db13864a10223fb3579f0b2bbcca8470face12295"
+          "after": "1111bfc1205b352dec753cda75196ff49a9223cecaba242acae3b313456f0142",
+          "before": "148b37758190f4039cf3602c27d77d7a2055799ae4717f59910ee78549686f89"
         }
       }
     },
@@ -3129,6 +3129,18 @@
           "before": "a1ad048cbbb7caefe5471c583f076aa8e393f534efbc5b11b625308096efdace"
         }
       }
+    },
+    "piai-speed-tier.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
+          "after": "e064a416296b0e240ce13f687a43ee1b9acbe93a164c97be4a00b5c4e1b31d81",
+          "before": "b7e849023dcc8a6c278e5de11fcc18cdfc570d4d1f0585eb3aa4c25c27772fd9"
+        },
+        "node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js": {
+          "after": "c84691d2618dfdadf97a724ddcfae1a6513573c9106d754b0a234f2eb01e5601",
+          "before": "13d02ecedbe4594b7c73bc3b9180e04f2a5e68e42aedfba9a366d5c082be8d57"
+        }
+      }
     }
   },
   "schema": 2,
@@ -3370,7 +3382,8 @@
       "phone-model-minimum-reasoning.diff",
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
-      "companion-screen-line-checkpoint.diff"
+      "companion-screen-line-checkpoint.diff",
+      "piai-speed-tier.diff"
     ],
     "ohos": [
       "cordis-effect-dispose-completion.diff",
@@ -3610,6 +3623,7 @@
       "phone-task-dispatch-seq.diff",
       "companion-screen-detail.diff",
       "companion-screen-line-checkpoint.diff",
+      "piai-speed-tier.diff",
       "ohos-attachment-publication.diff",
       "ohos-attachment-diagnostic.diff",
       "ohos-hap-native-libraries.diff",

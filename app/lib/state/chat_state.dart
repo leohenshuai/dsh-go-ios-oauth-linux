@@ -1638,10 +1638,22 @@ class ChatController extends Notifier<ChatState> {
       _requireCurrent(operation);
       try {
         if (client.supportsEndpoint('fileUploads/upload')) {
-          final receipt = await client.uploadFile(sessionId, attachment.bytes, name: attachment.name);
-          receipts.add(receipt.receiptId);
+          final abort = DshHttpAbort();
+          final watch = Timer.periodic(const Duration(milliseconds: 200), (_) {
+            if (!_currentOperation(operation)) abort.abort();
+          });
+          try {
+            final receipt = await client.uploadFileStream(
+              sessionId, attachment.openRead, length: attachment.size, name: attachment.name, abort: abort,
+            );
+            receipts.add(receipt.receiptId);
+          } finally {
+            watch.cancel();
+          }
         } else {
-          final file = await client.uploadWorkspaceFile(sessionId, attachment.bytes, name: attachment.name);
+          final file = await client.uploadWorkspaceFileStream(
+            sessionId, attachment.openRead, length: attachment.size, name: attachment.name,
+          );
           paths.add(file.path);
         }
       } catch (e) {

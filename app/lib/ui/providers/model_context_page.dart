@@ -15,12 +15,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/providers_state.dart';
+import '../../state/speed_tier_state.dart';
 import '../../state/subscriptions_state.dart';
 import '../common/smooth_size.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/theme.dart';
 import 'provider_model_page.dart' show CapsuleGrid, ChoiceCapsule, contextPresets;
+import 'model_speed_field.dart';
 import 'provider_widgets.dart';
 
 /// 订阅渠道里一个模型的「上下文长度」：空着用渠道目录的值，填了就覆盖。
@@ -50,6 +52,7 @@ class ModelContextPage extends ConsumerStatefulWidget {
 
 class _ModelContextPageState extends ConsumerState<ModelContextPage> {
   late int? _context = widget.current?.contextWindow;
+  late ProviderServiceTier? _serviceTier = widget.current?.serviceTier;
   late final _text = TextEditingController(text: _context == null ? '' : formatTokens(_context!));
   String? _error;
   String? _formError;
@@ -90,7 +93,14 @@ class _ModelContextPageState extends ConsumerState<ModelContextPage> {
     final backend = ref.read(providerBackendProvider);
     if (backend == null) return;
     // 保留这条覆盖上的其他字段（名称、输出上限……），只改上下文长度。
-    final next = (widget.current ?? const ModelOverride()).withContextWindow(value);
+    final settings = ref.read(speedTierProvider);
+    final canSetTier =
+        widget.route != 'openai-siwc' &&
+        !settings.isLoading &&
+        !settings.hasError &&
+        settings.value?.supportsSpeedTier == true;
+    final tier = _serviceTier == null || canSetTier ? _serviceTier : widget.current?.serviceTier;
+    final next = (widget.current ?? const ModelOverride()).withContextWindow(value).withServiceTier(tier);
     final profile = ref.read(subscriptionProfileProvider(widget.subscription)).value;
     final last = (profile?.modelOverrides.length ?? 2) <= 1;
     setState(() {
@@ -118,6 +128,10 @@ class _ModelContextPageState extends ConsumerState<ModelContextPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final settings = ref.watch(speedTierProvider);
+    final modelSettings = settings.value == null
+        ? null
+        : speedModelSettings(settings.value!, ModelSelection(provider: widget.route, model: widget.modelId));
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final scheme = theme.colorScheme;
@@ -168,6 +182,16 @@ class _ModelContextPageState extends ConsumerState<ModelContextPage> {
                   ],
                 ),
               ],
+            ),
+            ModelSpeedField(
+              supportsSpeedTier: !settings.isLoading && !settings.hasError && settings.value?.supportsSpeedTier == true,
+              modelId: widget.modelId,
+              api: modelSettings?.api,
+              provider: widget.route,
+              baseUrl: modelSettings?.baseUrl ?? '',
+              metadata: {...?modelSettings?.metadata, ...?widget.current?.extra},
+              value: _serviceTier,
+              onChanged: _saving ? null : (tier) => setState(() => _serviceTier = tier),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 0, SettingsMetrics.inset, 16),

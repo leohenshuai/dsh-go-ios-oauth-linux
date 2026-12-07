@@ -30462,4 +30462,103 @@ class L10nZh extends L10n {
 
   @override
   String get workspaceRecoveryFailed => '操作未完成，请查看引擎状态和日志；当前模式以本页为准。';
+  @override
+  String get speedTierTitle => '速度档位';
+
+  @override
+  String get speedTierDetails => '了解详情';
+
+  @override
+  String get speedTierStandardShort => '正常速度';
+
+  @override
+  String get speedTierFastShort => '请求优先处理';
+
+  @override
+  String get speedTierUltraShort => '支持时请求更高优先级';
+
+  @override
+  String get speedTierBillingShort => '可能产生额外费用，由供应商和账号决定；不保证加速。';
+
+  @override
+  String get speedTierOverrideShort => '当前模型有单独档位，不随主机更改。';
+
+  @override
+  String get speedTierFallbackShort => '当前模型的极速请求默认降为快速。';
+
+  @override
+  String get speedTierUnsupportedShort => '当前模型不支持速度参数。';
+
+  @override
+  String get speedTierStandard => '标准';
+
+  @override
+  String get speedTierFast => '快速';
+
+  @override
+  String get speedTierUltrafast => '极速';
+
+  @override
+  String get speedTierHostScope => '所有对话';
+
+  @override
+  String get speedTierHostHint => '更改当前主机的全局请求偏好，对此主机上的所有对话后续请求生效，不是仅此对话。模型的显式档位优先。';
+
+  @override
+  String get speedTierStandardHint => '标准速度，不请求优先服务。';
+
+  @override
+  String get speedTierFastHint => '为支持的模型请求优先服务；不改变思考深度。';
+
+  @override
+  String get speedTierUltraHint => '仅 gpt-6-astra 系列或目录明确声明支持的 GPT 模型请求极速服务；其他 GPT 和 xAI 降为快速（优先服务）。';
+
+  @override
+  String get speedTierModelTitle => '模型速度覆盖';
+
+  @override
+  String get speedTierInherit => '使用主机档位';
+
+  @override
+  String get speedTierModelHint => '模型显式档位优先于主机；清除覆盖可恢复继承。仅支持 GPT Responses/Codex 和 xAI 的相应协议，其他供应商不添加速度参数。';
+
+  @override
+  String get speedTierDowngrade => '此模型未声明支持极速服务，请求将降为快速（优先服务），不会修改思考深度。';
+
+  @override
+  String get speedTierUnsupportedModel => '此供应商/协议不支持速度参数，不会应用加速。可清除已有覆盖恢复使用主机档位。';
+
+  @override
+  String get speedTierOverrideActive => '此模型已有显式速度覆盖：更改主机档位不会覆盖它。请在模型设置中清除覆盖以恢复继承。';
+
+  @override
+  String get speedTierUnavailable => '当前主机尚未提供速度档位，或连接状态未确认。';
+
+  @override
+  String get speedTierReadOnly => '此主机设置只读，无法更改速度档位。';
+
+  @override
+  String get speedTierBillingHint => '这是请求偏好，不保证服务端加速；可用性与额外费用由供应商及账号决定。OAuth 登录与思考深度保持不变。';
+
+  @override
+  String get speedTierRetry => '重试读取';
+
+  @override
+  String get speedTierModelStandard => '当前模型：标准，不添加速度参数。';
+
+  @override
+  String get speedTierModelPriority => '当前模型：请求快速（优先服务），思考深度保持不变。';
+
+  @override
+  String get speedTierModelUltrafast => '当前模型：请求极速服务，思考深度保持不变。';
+
+  @override
+  String get speedTierGptFallback => '当前 GPT 模型：极速默认降为快速（优先服务）；仅当主机目录明确声明支持极速服务时才使用极速。以主机目录判定为准。';
+
+  @override
+  String get speedTierXaiFallback => '当前 xAI 模型：极速降为快速（优先服务），不会发送极速参数。';
+
+  @override
+  String get speedTierSiwcScope => '官方 ChatGPT 路线仅使用主机全局档位，不使用 pi-ai 的单模型覆盖。';
+
 }

@@ -1,0 +1,137 @@
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -15,6 +15,27 @@
+ import { homedir } from "node:os";
+ import { access } from "node:fs/promises";
+ import { resolve } from "node:path";
++// Independent implementation; OpenMinis 1a71df0 is a behavioral reference only.
++// Requested tiers do not establish account entitlement or actual acceleration.
++function catalogDeclaresUltrafast(row) {
++	return (Array.isArray(row?.service_tiers) && row.service_tiers.some((tier) => typeof tier?.id === "string" && tier.id.toLowerCase() === "ultrafast")) ||
++		(Array.isArray(row?.additional_speed_tiers) && row.additional_speed_tiers.some((tier) => typeof tier === "string" && tier.toLowerCase() === "ultrafast"));
++}
++function serviceTierForModel(model, speedTier = "standard", override) {
++	const tier = override ?? (speedTier === "fast" ? "priority" : speedTier);
++	if (tier === "standard") return void 0;
++	const id = model.id.trim().toLowerCase().replace(/^openai\//, "");
++	const responses = model.api === "openai-responses" || model.api === "openai-codex-responses";
++	let xai = model.provider === "xai" || /^(?:xai\/)?grok[-/]/.test(id);
++	try { xai ||= new URL(model.baseUrl).hostname === "api.x.ai"; } catch {}
++	if (xai && (responses || model.api === "openai-completions")) return "priority";
++	if (!responses || !id.startsWith("gpt-")) return void 0;
++	return tier === "ultrafast" && (id.startsWith("gpt-6-astra") || catalogDeclaresUltrafast(model)) ? "ultrafast" : "priority";
++}
++function codexRoutingHint(body) {
++	if (typeof body?.model !== "string" || !body.model) return void 0;
++	return `model=${body.model}${typeof body.service_tier === "string" && body.service_tier ? `;tier=${body.service_tier}` : ""}`;
++}
+ //#region lib/types/replay.js
+ /**
+ * Durable pi-ai replay metadata and assistant-history reconstruction.
+@@ -699,6 +720,8 @@
+ 		if (entry.maxTokens !== void 0) configuredMaxTokens.set(entry.id, entry.maxTokens);
+ 		return {
+ 			...base,
++			...entry.service_tiers === void 0 ? {} : { service_tiers: entry.service_tiers },
++			...entry.additional_speed_tiers === void 0 ? {} : { additional_speed_tiers: entry.additional_speed_tiers },
+ 			id: entry.id,
+ 			name: entry.name ?? base?.name ?? entry.id,
+ 			api,
+@@ -1024,6 +1047,9 @@
+ const reasoningEfforts = z.dict(z.union([z.string(), z.const(null)]), z.union(THINKING_LEVELS));
+ /** The fields a `models` entry and a `modelOverrides` value share; only the id's home differs. */
+ const modelFields = {
++	serviceTier: z.union(["standard", "priority", "ultrafast"]),
++	service_tiers: z.array(z.object({ id: z.string().required() })),
++	additional_speed_tiers: z.array(z.string()),
+ 	name: z.string(),
+ 	contextWindow: z.number().step(1).min(1),
+ 	maxTokens: z.number().step(1).min(1),
+@@ -1073,7 +1099,10 @@
+ 	retryPolicy: RetryPolicySchema
+ });
+ /** Runtime schema for {@link Config}. */
+-const Config = z.object({ providers: z.dict(profile).default({}).volatile() });
++const Config = z.object({
++	speedTier: z.union(["standard", "fast", "ultrafast"]).default("standard").volatile(),
++	providers: z.dict(profile).default({}).volatile()
++});
+ /**
+ * Reject new or changed provider profiles that cannot be served. Unchanged
+ * stored profiles may need repair after a catalog upgrade and do not block
+@@ -1175,6 +1204,7 @@
+ 			retryPolicy: resolveRetryPolicy(retryPolicy, `llm-pi-ai: provider "${provider}" retryPolicy`),
+ 			...rest.headers === void 0 ? {} : { headers: { ...rest.headers } },
+ 			...rest.thinkingBudgets === void 0 ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
++			serviceTiers: new Map((source.models?.length ? source.models : Object.entries(source.modelOverrides ?? {}).map(([id, value]) => ({ id, ...value }))).filter((entry) => entry.serviceTier !== void 0).map((entry) => [entry.id, entry.serviceTier])),
+ 			configuredMaxTokens: catalog?.configuredMaxTokens ?? /* @__PURE__ */ new Map(),
+ 			modelErrors: catalog?.modelErrors ?? /* @__PURE__ */ new Map(),
+ 			...piProvider === void 0 ? {} : { piProvider },
+@@ -2127,6 +2157,7 @@
+ 			if (options.stop !== void 0) throw new LlmError("llm-pi-ai does not support GenerateOptions.stop", "UNSUPPORTED_OPTION");
+ 			const profile = this.profileOf(snapshot, options.provider);
+ 			const model = this.modelOf(snapshot, options.provider, options.model);
++			const serviceTier = serviceTierForModel(model, this.config.speedTier?.() ?? "standard", profile.serviceTiers?.get(model.id));
+ 			const updates = conversationUpdates(model);
+ 			const tools = options.tools ?? [];
+ 			const request = model.api === "anthropic-messages" && updates.toolUpdate === "in-history" && tools.every((tool) => tool.deferLoading === true) && options.messages.some((message) => message.role === "developer" && message.content.some((block) => block.type === "tool-addition" || block.type === "tool-removal")) ? {
+@@ -2176,6 +2207,10 @@
+ 					onProviderStreamEvent: event => observedPiUsage(event, usageEvidence),
+ 					...auxiliary === void 0 ? {} : { fetch: (input, init) => companionScreenFetch(auxiliary, input, init) },
+ 					...profileOptions(profile, reasoning, apiKey),
++					onPayload: (body) => {
++						if (serviceTier === void 0) delete body.service_tier;
++						else body.service_tier = serviceTier;
++					},
+ 					...options.temperature === void 0 ? {} : { temperature: options.temperature },
+ 					...options.maxTokens === void 0 ? {} : { maxTokens: options.maxTokens },
+ 					...options.sessionId === void 0 ? {} : { sessionId: String(options.sessionId) },
+@@ -2551,7 +2586,8 @@
+ 			id,
+ 			name,
+ 			...contextWindow === void 0 ? {} : { contextWindow },
+-			...maxTokens === void 0 ? {} : { maxTokens }
++			...maxTokens === void 0 ? {} : { maxTokens },
++			...catalogDeclaresUltrafast(entry) ? { additional_speed_tiers: ["ultrafast"] } : {}
+ 		});
+ 	}
+ 	return models;
+@@ -2587,7 +2623,8 @@
+ 			name: model.name,
+ 			contextWindow: model.contextWindow,
+ 			maxTokens: model.maxTokens,
+-			inputModalities: [...model.input]
++			inputModalities: [...model.input],
++			...catalogDeclaresUltrafast(model) ? { additional_speed_tiers: ["ultrafast"] } : {}
+ 		}));
+ 	}
+ 	if (request.baseURL === void 0 || request.baseURL.length === 0) throw new LlmError(`pi-ai ships no catalog for provider "${request.provider ?? ""}", so its models can only come from its endpoint; set a baseURL, or enter this provider's models by hand`, "DISCOVERY_FAILED");
+@@ -3104,6 +3141,7 @@
+ 	};
+ 	const adapter = new PiAiAdapter({
+ 		profiles,
++		speedTier: () => config.speedTier?.get() ?? "standard",
+ 		resolveApiKey,
+ 		auth,
+ 		prepareHeaders: (request, headers) => ctx.waterfall("llm-pi-ai/request-headers", request, headers, () => headers),
+@@ -3167,4 +3205,4 @@
+ 	});
+ }
+ //#endregion
+-export { Config, PiAiAdapter, apply, inject, name, recordKeyFor, supportedProtocols };
++export { catalogDeclaresUltrafast, serviceTierForModel, codexRoutingHint, Config, PiAiAdapter, apply, inject, name, recordKeyFor, supportedProtocols };
+--- a/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js
++++ b/node_modules/@earendil-works/pi-ai/dist/api/openai-codex-responses.js
+@@ -181,6 +181,12 @@
+             const identityHeaders = { originator: "pi", ...getIdentityHeaders(model, options?.identity) };
+             const sseHeaders = buildSSEHeaders(identityHeaders, model.headers, options?.headers, accountId, apiKey, codexSessionId);
+             const websocketHeaders = buildWebSocketHeaders(identityHeaders, model.headers, options?.headers, accountId, apiKey, websocketRequestId);
++            for (const headers of [sseHeaders, websocketHeaders]) {
++                headers.delete("x-codex-routing-hint");
++                if (typeof body.model === "string" && body.model) {
++                    headers.set("x-codex-routing-hint", `model=${body.model}${typeof body.service_tier === "string" && body.service_tier ? `;tier=${body.service_tier}` : ""}`);
++                }
++            }
+             const bodyJson = JSON.stringify(body);
+             const httpTimeoutMs = normalizeTimeoutMs(options?.timeoutMs);
+             const websocketConnectTimeoutMs = normalizeTimeoutMs(options?.websocketConnectTimeoutMs);

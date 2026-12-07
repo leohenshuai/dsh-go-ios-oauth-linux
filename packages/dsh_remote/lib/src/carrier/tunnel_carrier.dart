@@ -198,7 +198,7 @@ typedef RemoteSessionOpener = Future<RemoteHostSession> Function(RemoteFailure? 
 ///   `harness.remote.transfer.v1`), single messages are capped at 4 MiB;
 /// * Host / tunnel refusals (`METHOD_NOT_ALLOWED`, `RPC_TIMEOUT`,
 ///   `RATE_LIMITED`, ...) surface as `{ok: false}` [DshRemoteException]s.
-class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
+class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadStreamCarrier {
   RemoteTunnelCarrier({
     required this.hostId,
     required RemoteSessionOpener open,
@@ -633,7 +633,13 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
   // Wire contract: plugin 0.6.2, ds-harness-remote commit 479b943.
 
   @override
-  Future<WorkspaceUploadedFile> uploadWorkspaceFile(String sessionId, List<int> bytes, {required String name}) async {
+  Future<WorkspaceUploadedFile> uploadWorkspaceFile(String sessionId, List<int> bytes, {required String name}) =>
+      uploadWorkspaceFileStream(sessionId, Stream.value(bytes), length: bytes.length, name: name);
+
+  @override
+  Future<WorkspaceUploadedFile> uploadWorkspaceFileStream(
+    String sessionId, Stream<List<int>> source, {required int length, required String name},
+  ) async {
     final session = _session;
     if (!supportsWorkspaceUpload || session == null) {
       throw const DshRemoteException(
@@ -647,8 +653,8 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
     if (!_safeWorkspaceUploadName(name)) {
       throw const DshRemoteException('UPLOAD_INVALID_NAME', 'Invalid workspace upload file name.');
     }
-    final totalBytes = bytes.length;
-    if (totalBytes > maxWorkspaceUploadBytes) {
+    final totalBytes = length;
+    if (totalBytes < 0 || totalBytes > maxWorkspaceUploadBytes) {
       throw const DshRemoteException(
         'WORKSPACE_UPLOAD_TOO_LARGE',
         'Workspace uploads exceed the 1 GiB protocol limit.',
@@ -669,9 +675,10 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
       if (opened?['uploadId'] != uploadId || chunkBytes is! int || chunkBytes < 1 || chunkBytes > 64 * 1024) {
         throw const DshRemoteException('INVALID_MESSAGE', 'Invalid workspace upload open acknowledgement.');
       }
-      for (var offset = 0; offset < totalBytes;) {
-        final end = offset + chunkBytes < totalBytes ? offset + chunkBytes : totalBytes;
-        final chunk = bytes.sublist(offset, end);
+      var offset = 0;
+      await for (final chunk in _workspaceFileChunks(source, chunkBytes)) {
+        final end = offset + chunk.length;
+        if (end > totalBytes) throw const DshProtocolException('File grew during workspace upload');
         if (chunk.any((byte) => byte < 0 || byte > 255)) {
           throw const DshRemoteException('INVALID_MESSAGE', 'Invalid workspace upload bytes.');
         }
@@ -687,6 +694,7 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
         }
         offset = end;
       }
+      if (offset != totalBytes) throw const DshProtocolException('File length changed during workspace upload');
       final result = asMap(await _workspaceUploadCall(session, 'workspace.upload.commit', scope));
       final finalName = result?['name'];
       if (finalName is! String ||
@@ -710,6 +718,23 @@ class RemoteTunnelCarrier extends DshCarrier implements WorkspaceUploadCarrier {
         );
       }
     }
+  }
+
+  // Reblock arbitrary provider chunks to the live Host's negotiated size.
+  // Yielding pauses the file reader until each RPC acknowledgement arrives.
+  static Stream<List<int>> _workspaceFileChunks(Stream<List<int>> source, int size) async* {
+    final pending = BytesBuilder(copy: false);
+    await for (final input in source) {
+      var at = 0;
+      while (at < input.length) {
+        final room = size - pending.length;
+        final count = room < input.length - at ? room : input.length - at;
+        pending.add(input.sublist(at, at + count));
+        at += count;
+        if (pending.length == size) yield pending.takeBytes();
+      }
+    }
+    if (pending.length != 0) yield pending.takeBytes();
   }
 
   Future<Object?> _workspaceUploadCall(RemoteHostSession session, String method, Map<String, Object?> params) async {

@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:dsh_client/dsh_client.dart' show ProviderServiceTier;
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,7 @@ import '../common/smooth_size.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/theme.dart';
+import 'model_speed_field.dart';
 import 'provider_widgets.dart';
 
 /// Quick picks under 「上下文长度」: the sizes models are sold in.
@@ -44,7 +46,22 @@ const offeredThinkingLevels = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /// Pops with the edited [ProviderModelSpec]; null when left without saving.
 class ProviderModelPage extends StatefulWidget {
-  const ProviderModelPage({super.key, required this.model, this.defaults = const ModelDefaults(), this.onSave});
+  const ProviderModelPage({
+    super.key,
+    required this.model,
+    this.defaults = const ModelDefaults(),
+    this.onSave,
+    this.api,
+    this.provider = '',
+    this.baseUrl = '',
+    this.supportsSpeedTier = false,
+  });
+
+  final bool supportsSpeedTier;
+
+  final ProviderApi? api;
+  final String provider;
+  final String baseUrl;
 
   final ProviderModelSpec model;
 
@@ -63,6 +80,7 @@ enum _F { context, maxOutput, effort }
 
 class _ProviderModelPageState extends State<ProviderModelPage> {
   ProviderModelSpec get _model => widget.model;
+  late ProviderServiceTier? _serviceTier = _model.serviceTier;
 
   late final _name = TextEditingController(text: _model.name ?? '');
 
@@ -121,6 +139,10 @@ class _ProviderModelPageState extends State<ProviderModelPage> {
       extra: _model.extra,
     );
     if (!setEquals(_declared, _initialLevels)) spec = spec.withReasoningEfforts(_declared);
+    if (_serviceTier != _model.serviceTier &&
+        (_serviceTier == null || (widget.supportsSpeedTier && widget.provider != 'openai-siwc'))) {
+      spec = spec.withServiceTier(_serviceTier);
+    }
     return spec;
   }
 
@@ -266,6 +288,16 @@ class _ProviderModelPageState extends State<ProviderModelPage> {
                   ],
                 ),
               ],
+            ),
+            ModelSpeedField(
+              supportsSpeedTier: widget.supportsSpeedTier,
+              modelId: _model.id,
+              api: widget.api?.wire,
+              provider: widget.provider,
+              baseUrl: widget.baseUrl,
+              metadata: _model.extra,
+              value: _serviceTier,
+              onChanged: _saving ? null : (tier) => setState(() => _serviceTier = tier),
             ),
             SettingsSection(
               title: l10n.engineModelCapabilities,

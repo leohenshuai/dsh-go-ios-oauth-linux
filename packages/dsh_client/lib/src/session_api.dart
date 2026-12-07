@@ -318,6 +318,30 @@ class DshClient {
     return transport.uploadWorkspaceFile(sessionId, bytes, name: name);
   }
 
+  /// Publishes a streamed file without collecting it for capable carriers.
+  Future<WorkspaceUploadedFile> uploadWorkspaceFileStream(
+    String sessionId, Stream<List<int>> Function() openRead, {required int length, required String name},
+  ) async {
+    final transport = carrier;
+    if (transport is WorkspaceUploadStreamCarrier && transport.supportsWorkspaceUpload) {
+      return transport.uploadWorkspaceFileStream(sessionId, openRead(), length: length, name: name);
+    }
+    // Third-party old carriers can only accept one byte list. Keep that
+    // compatibility path small, irrespective of their advertised wire ceiling.
+    if (length > _maxInlineUploadBytes) {
+      throw const DshProtocolException('This carrier needs streaming upload support; legacy inline protocol limit: 30 MiB');
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in openRead()) {
+      if (chunk.length > _maxInlineUploadBytes - bytes.length || chunk.length > length - bytes.length) {
+        throw const DshProtocolException('File exceeds the inline carrier limit or changed');
+      }
+      bytes.add(chunk);
+    }
+    if (bytes.length != length) throw const DshProtocolException('File length changed during upload');
+    return uploadWorkspaceFile(sessionId, bytes.takeBytes(), name: name);
+  }
+
   /// All `$events` items (session added/status/error, approvals, ...).
   Stream<HostEvent> get hostEvents => mux.hostEvents;
 
@@ -492,37 +516,52 @@ class DshClient {
   /// which streams the body to disk without a base64 copy. Hosts older than
   /// the route and carriers without HTTP fall back to `fileUploads/upload`,
   /// whose single base64 frame is bounded by [_maxInlineUploadBytes].
-  Future<FileReceipt> uploadFile(String sessionId, List<int> bytes, {String? name}) async {
-    final streamed = await _uploadFileBinary(sessionId, bytes, name: name);
+  Future<FileReceipt> uploadFile(String sessionId, List<int> bytes, {String? name}) =>
+      uploadFileStream(sessionId, () => Stream.value(bytes), length: bytes.length, name: name);
+
+  /// The source must be replayable for the bounded old-Host fallback. This is
+  /// an upload protocol limit, never an attachment-selection size limit.
+  Future<FileReceipt> uploadFileStream(
+    String sessionId, Stream<List<int>> Function() openRead, {
+    required int length, String? name, DshHttpAbort? abort,
+  }) async {
+    if (length < 0) throw ArgumentError.value(length, 'length');
+    final streamed = await _uploadFileBinary(sessionId, openRead, length: length, name: name, abort: abort);
     if (streamed != null) return streamed;
-    if (bytes.length > _maxInlineUploadBytes) {
+    if (abort?.isAborted == true) throw const DshClosedException('File upload cancelled');
+    if (length > _maxInlineUploadBytes) {
       throw const DshProtocolException(
-        'Host has no streaming file upload route; a file this large cannot be staged inline',
+        'Host has no streaming file upload route; upgrade the Host to upload this file (legacy inline protocol limit: 30 MiB)',
       );
     }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in openRead()) {
+      if (abort?.isAborted == true) throw const DshClosedException('File upload cancelled');
+      if (chunk.length > _maxInlineUploadBytes - bytes.length || chunk.length > length - bytes.length) {
+        throw const DshProtocolException('File changed or exceeds the legacy inline protocol limit');
+      }
+      bytes.add(chunk);
+    }
+    if (bytes.length != length) throw const DshProtocolException('File length changed during upload');
     final value = asMapOrEmpty(
       await rpc.call('fileUploads/upload', {
         'agentId': sessionId,
-        'request': {'data': base64Encode(bytes), 'name': ?name},
+        'request': {'data': base64Encode(bytes.takeBytes()), 'name': ?name},
       }),
     );
     return FileReceipt(asString(value['receiptId']) ?? '', FileAttachment.fromJson(value['file']));
   }
 
-  /// The streamed route's receipt, or null when this carrier or Host lacks it.
-  Future<FileReceipt?> _uploadFileBinary(String sessionId, List<int> bytes, {String? name}) async {
+  Future<FileReceipt?> _uploadFileBinary(
+    String sessionId, Stream<List<int>> Function() openRead, {
+    required int length, String? name, DshHttpAbort? abort,
+  }) async {
     if (_streamedUploadMissing) return null;
     final carrier = this.carrier;
     if (carrier is! DshHttpCarrier) return null;
-    final response = await carrier.connection.postBytes(
-      _fileUploadBinaryPath,
-      bytes,
+    final response = await carrier.connection.postByteStream(
+      _fileUploadBinaryPath, openRead(), length: length, abort: abort,
       query: {'sessionId': sessionId, 'name': ?name},
-      followRedirects: false,
-      maxResponseBytes: 64 * 1024,
-      // Uploading competes with the turn's own traffic, and a remote tunnel
-      // can be slow; do not cut a large file off at the 2 min request default.
-      timeout: const Duration(minutes: 10),
     );
     // A Host from before the route answers 404: use the inline fallback.
     if (response.statusCode == 404) {

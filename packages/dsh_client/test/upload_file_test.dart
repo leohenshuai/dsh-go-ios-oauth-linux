@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -75,6 +76,21 @@ void main() {
       throwsA(isA<DshRemoteException>().having((e) => e.code, 'code', 'session/not-found')),
     );
     expect(host.rpcCalls, isEmpty);
+  });
+
+  test('known old Host rejects a >200 MiB file without opening its source', () async {
+    host.handlers['fileUploads/upload'] = (_) => staged('legacy', 'small', 1);
+    final client = await connect();
+    addTearDown(client.close);
+    await client.uploadFile('s1', [1], name: 'small');
+    var reads = 0;
+    await expectLater(
+      client.uploadFileStream('s1', () { reads++; return Stream.value([1]); },
+        length: 201 * 1024 * 1024, name: 'large'),
+      throwsA(isA<DshProtocolException>().having((e) => e.toString(), 'message', contains('upgrade the Host'))),
+    );
+    expect(reads, 0);
+    expect(host.binaryUploads, hasLength(1));
   });
 
   test('refuses a file too large for the inline fallback when the Host lacks the route', () async {

@@ -6,6 +6,7 @@
 
 import 'dart:math' as math;
 
+import 'package:dsh_client/dsh_client.dart' show ModelSelection;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -22,6 +23,7 @@ import '../shell/adaptive/detail_panel_keys.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'header_schedule.dart';
+import 'speed_tier_menu.dart';
 import 'model_sheet.dart' show ModelChip;
 
 /// 顶栏状态行的内容:状态点 + 一句人话。颜色从不单独表达状态。
@@ -62,7 +64,10 @@ class ChatHeader extends ConsumerStatefulWidget {
     this.onNewChat,
     this.onCall,
     this.scrolledUnder,
+    this.speedSelection,
   });
+
+  final ModelSelection? speedSelection;
 
   final String title;
   final HeaderStatus status;
@@ -298,6 +303,19 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
+                        child: SizedBox.square(
+                          dimension: 44,
+                          child: GlassSurface(
+                            tier: GlassTier.chrome,
+                            style: headerButtonStyle,
+                            circle: true,
+                            grouped: true,
+                            child: SpeedTierButton(selection: widget.speedSelection),
+                          ),
+                        ),
+                      ),
                       SmoothSize(
                         duration: AppMotion.of(context, AppMotion.quick),
                         child: widget.onCall == null

@@ -8,17 +8,15 @@ import UniformTypeIdentifiers
 
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
-  /// The same limits as SharePlugin.kt.
+  /// Ordinary files are copied on disk, never loaded into extension memory.
+  /// Dart enforces image admission (20 MiB) after thumbnail normalization.
   private static let maxItems = 9
-  private static let maxFileBytes: Int64 = 200 * 1024 * 1024
-  private static let maxTotalBytes: Int64 = 400 * 1024 * 1024
   private static let maxTextCharacters = 200_000
 
   private let work = DispatchQueue(label: "dsh.share.extension")
   private var started = false
   private var manifest = ShareInbox.Manifest()
   private var texts: [String] = []
-  private var total: Int64 = 0
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
@@ -116,16 +114,17 @@ final class ShareViewController: UIViewController {
     guard let size = (try? manager.attributesOfItem(atPath: url.path)[.size]) as? Int64 else {
       return manifest.skipped.append(.init(name: name, reason: "unreadable"))
     }
-    guard size <= Self.maxFileBytes, total + size <= Self.maxTotalBytes else {
-      return manifest.skipped.append(.init(name: name, reason: "too_large"))
+    guard size >= 0 else {
+      return manifest.skipped.append(.init(name: name, reason: "unreadable"))
     }
     let target = ShareInbox.unique(name, in: folder)
     do {
       try manager.copyItem(at: url, to: target)
-      total += size
       let content = type.flatMap { UTType($0) } ?? UTType(filenameExtension: url.pathExtension)
       manifest.files.append(.init(name: target.lastPathComponent, mime: content?.preferredMIMEType))
     } catch {
+      // copyItem may have left a partial file after ENOSPC/cancellation.
+      try? manager.removeItem(at: target)
       manifest.skipped.append(.init(name: name, reason: "unreadable"))
     }
   }

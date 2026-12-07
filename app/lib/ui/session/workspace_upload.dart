@@ -55,7 +55,10 @@ class _WorkspaceUploadRowState extends ConsumerState<WorkspaceUploadRow> {
       if (mounted) showBriefNotice(context, chatErrorText(e, action: l10n.chatReadFailed));
       return;
     }
-    if (!mounted) return;
+    if (!mounted) {
+      for (final file in picked.attachments) { await file.dispose(); }
+      return;
+    }
     final files = picked.attachments;
     if (files.isEmpty) {
       if (picked.problem case final problem?) showBriefNotice(context, problem);
@@ -65,6 +68,8 @@ class _WorkspaceUploadRowState extends ConsumerState<WorkspaceUploadRow> {
     // ends the batch instead of sending the rest elsewhere.
     final client = ref.read(activeConnectionProvider).value?.client;
     if (client == null || !client.supportsWorkspaceUpload) {
+      for (final file in files) { await file.dispose(); }
+      if (!mounted) return;
       showBriefNotice(context, l10n.fileUploadFailed);
       return;
     }
@@ -75,18 +80,25 @@ class _WorkspaceUploadRowState extends ConsumerState<WorkspaceUploadRow> {
     final sent = <String>[];
     String? failure;
     bool stillHere() => mounted && identical(ref.read(activeConnectionProvider).value?.client, client);
-    for (final file in files) {
-      if (!stillHere()) break;
-      setState(() => _current = file.name);
-      try {
-        final result = await client.uploadWorkspaceFile(widget.sessionId, file.bytes, name: file.name);
-        sent.add(result.name);
-      } on Object catch (e) {
-        failure = chatErrorText(e, action: l10n.fileUploadFailed);
-        break;
+    try {
+      for (final file in files) {
+        if (!stillHere()) break;
+        setState(() => _current = file.name);
+        try {
+          final result = await client.uploadWorkspaceFileStream(
+            widget.sessionId, file.openRead, length: file.size, name: file.name,
+          );
+          sent.add(result.name);
+        } on Object catch (e) {
+          failure = chatErrorText(e, action: l10n.fileUploadFailed);
+          break;
+        }
+        if (!mounted) return;
+        setState(() => _done++);
       }
-      if (!mounted) return;
-      setState(() => _done++);
+    } finally {
+      // This one-shot panel has no draft/retry owner, including when closed.
+      for (final file in files) { await file.dispose(); }
     }
     if (!mounted) return;
     setState(() {

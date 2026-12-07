@@ -396,6 +396,20 @@ class DshConnection {
     ).start();
   }
 
+  /// Streams a file body with backpressure through this connection's existing
+  /// TLS/proxy/Host/cookie policy. Response bytes stay bounded independently.
+  Future<DshHttpResponse> postByteStream(
+    String path,
+    Stream<List<int>> body, {
+    required int length,
+    Map<String, String>? query,
+    DshHttpAbort? abort,
+  }) => _exchange(
+    'POST', resolve(path, query), bodyStream: body, bodyLength: length,
+    contentType: 'application/octet-stream', followRedirects: false,
+    maxResponseBytes: 64 * 1024, timeout: const Duration(hours: 24), abort: abort,
+  );
+
   /// POSTs raw bytes (used for `session/uploadFileBinary`).
   Future<DshHttpResponse> postBytes(
     String path,
@@ -589,6 +603,8 @@ class DshConnection {
     String method,
     Uri uri, {
     List<int>? body,
+    Stream<List<int>>? bodyStream,
+    int? bodyLength,
     String? contentType,
     Map<String, String>? headers,
     bool followRedirects = true,
@@ -599,11 +615,13 @@ class DshConnection {
     if (abort?.isAborted == true) throw const DshClosedException('HTTP request cancelled');
     HttpClientRequest? request;
     StreamIterator<List<int>>? responseBody;
+    StreamIterator<List<int>>? requestBody;
     TimeoutException? expired;
     final cancelled = Completer<DshHttpResponse>();
     var settled = false;
     final unsubscribe = abort?._listen(() {
       if (settled) return;
+      unawaited(requestBody?.cancel().catchError((Object _) {}));
       unawaited(responseBody?.cancel().catchError((Object _) {}));
       try {
         request?.abort(const DshClosedException('HTTP request cancelled'));
@@ -635,7 +653,23 @@ class DshConnection {
       if (cookie != null) req.headers.set(HttpHeaders.cookieHeader, cookie!.header);
       if (contentType != null) req.headers.set(HttpHeaders.contentTypeHeader, contentType);
       headers?.forEach(req.headers.set);
-      if (body != null) {
+      if (bodyStream != null) {
+        req.contentLength = bodyLength!;
+        // HttpClientRequest.addStream awaits the sink's capacity; unlike add
+        // in an unbounded producer loop it does not queue the complete file.
+        final reader = requestBody = StreamIterator(bodyStream);
+        Stream<List<int>> chunks() async* {
+          var sent = 0;
+          while (await reader.moveNext()) {
+            final chunk = reader.current;
+            if (chunk.length > bodyLength! - sent) throw const DshProtocolException('Upload source grew');
+            sent += chunk.length;
+            yield chunk;
+          }
+          if (sent != bodyLength) throw const DshProtocolException('Upload source length changed');
+        }
+        await req.addStream(chunks());
+      } else if (body != null) {
         req.contentLength = body.length;
         req.add(body);
       }
@@ -671,6 +705,7 @@ class DshConnection {
       expired = error;
       // Once headers arrived, request.abort no longer owns the response body.
       // Start cancellation without extending the caller's total deadline.
+      unawaited(requestBody?.cancel().catchError((Object _) {}));
       unawaited(responseBody?.cancel().catchError((Object _) {}));
       request?.abort(error);
       throw DshTransportException('$method ${uri.path} timed out', error);
@@ -680,9 +715,15 @@ class DshConnection {
       throw DshTransportException('$method ${uri.path} failed: ${error.message}', error);
     } on HandshakeException catch (error) {
       throw DshTransportException('TLS handshake failed: ${error.message}', error);
+    } catch (_) {
+      // Source/read/protocol failures must not leave a half-written request
+      // holding its socket (or the Host's temporary spool) open.
+      request?.abort();
+      rethrow;
     } finally {
       settled = true;
       unsubscribe?.call();
+      unawaited(requestBody?.cancel().catchError((Object _) {}));
     }
   }
 

@@ -98,6 +98,31 @@ void main() {
     return client;
   }
 
+  group('global requested speed', () {
+    test('writes only speedTier and forwards expectedRevision', () async {
+      Object? captured;
+      host.handlers['settings/mutate'] = (args) {
+        captured = args;
+        return ok({'value': {'providers': {}, 'speedTier': 'ultrafast'}, 'revision': 9});
+      };
+      final settings = await (await connect()).setProviderSpeedTier(ProviderSpeedTier.ultrafast, expectedRevision: 8);
+      expect(captured, {
+        'ns': piAiSettingsNs,
+        'ops': [{'op': 'set', 'path': ['speedTier'], 'value': 'ultrafast'}],
+        'expectedRevision': 8,
+      });
+      expect(settings.speedTier, ProviderSpeedTier.ultrafast);
+      expect(settings.supportsSpeedTier, isTrue);
+      expect(settings.revision, 9);
+    });
+
+    test('does not mask revision conflicts', () async {
+      host.handlers['settings/mutate'] = (_) => fail('settings/conflict', 'stale revision');
+      final client = await connect();
+      await expectLater(client.setProviderSpeedTier(ProviderSpeedTier.fast, expectedRevision: 1), throwsA(isA<DshRemoteException>()));
+    });
+  });
+
   group('route and key reference rules', () {
     test('route pattern and derived reference follow the official page', () {
       for (final good in ['custom-mygw', 'custom-my-gw-2', 'a', 'acme1']) {

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/providers_state.dart';
+import '../../state/speed_tier_state.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/discard_guard.dart';
@@ -307,7 +308,19 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> with FieldP
     FocusManager.instance.primaryFocus?.unfocus();
     final edited = await Navigator.of(context).push(
       MaterialPageRoute<ProviderModelSpec>(
-        builder: (_) => ProviderModelPage(model: model, defaults: _editing?.defaults ?? const ModelDefaults()),
+        builder: (_) => Consumer(
+          builder: (context, ref, _) {
+            final settings = ref.watch(speedTierProvider);
+            return ProviderModelPage(
+              model: model,
+              defaults: _editing?.defaults ?? const ModelDefaults(),
+              api: _api,
+              provider: _editing?.id ?? '',
+              baseUrl: _baseUrl.text,
+              supportsSpeedTier: !settings.isLoading && !settings.hasError && settings.value?.supportsSpeedTier == true,
+            );
+          },
+        ),
       ),
     );
     if (edited == null || !mounted) return;

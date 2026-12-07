@@ -22,23 +22,109 @@ import 'connection_state.dart';
 /// upload on hosts that support it) and referenced by its receipt. Which one
 /// is decided from the bytes, not the file name.
 class DraftAttachment {
-  DraftAttachment({required this.name, required this.bytes, this.mediaType}) : id = _nextId++;
+  DraftAttachment({required this.name, required Uint8List bytes, this.mediaType})
+    : _bytes = bytes, _file = null, _size = bytes.length, id = _nextId++;
+
+  DraftAttachment._file(this.name, File file, int length)
+    : _file = file, _size = length, _bytes = null, mediaType = null, id = _nextId++ {
+    _cleanup.attach(this, file.parent.path, detach: this);
+  }
 
   factory DraftAttachment.sniff(String name, Uint8List bytes) =>
       DraftAttachment(name: name, bytes: bytes, mediaType: inlineImageType(bytes));
 
   static int _nextId = 0;
+  // Draft attachments are owned by the UI isolate and are not persisted.
+  // Before its first spool, reclaim files left by a killed previous run.
+  static final Future<void> _spoolReady = _reclaimAbandonedSpools();
+  static Future<void> _reclaimAbandonedSpools() async {
+    try {
+      await for (final entry in Directory.systemTemp.list(followLinks: false)) {
+        if (entry is! Directory || !entry.path.split(Platform.pathSeparator).last.startsWith('dsh-attachment-')) continue;
+        try { await entry.delete(recursive: true); } on FileSystemException { /* Best effort cache cleanup. */ }
+      }
+    } on FileSystemException {
+      // Cache enumeration itself can fail transiently; never poison the
+      // process-wide ready future and disable all later attachment picks.
+    }
+  }
+  static final _cleanup = Finalizer<String>((path) {
+    unawaited(Directory(path).delete(recursive: true).catchError((Object _) => Directory(path)));
+  });
 
-  /// Stable within the app run; keys the tray and the optimistic bubble.
   final int id;
   final String name;
-  final Uint8List bytes;
-
-  /// Set for inline images; null for files.
+  final Uint8List? _bytes;
+  final File? _file;
+  final int _size;
   final String? mediaType;
 
+  /// Only inline images and old in-memory callers expose bytes. Ordinary
+  /// picked files must go through openRead(), never a whole-file allocation.
+  Uint8List get bytes => _bytes ?? (throw StateError('File attachment is streamed'));
+  Stream<List<int>> openRead() => _file?.openRead() ?? Stream.value(bytes);
   bool get isImage => mediaType != null;
-  int get size => bytes.length;
+  int get size => _size;
+  int get memoryBytes => _bytes?.length ?? 0;
+
+  /// For carriers whose *protocol* needs an inline frame. Reject before read.
+  Future<Uint8List> readBounded(int limit) async {
+    if (size > limit) throw StateError('This Host/carrier requires an inline file smaller than $limit bytes');
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in openRead()) {
+      if (chunk.length > limit - builder.length) throw StateError('Attachment grew beyond inline carrier limit');
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
+
+  /// Explicitly release a rejected/abandoned selection. Accepted drafts retain
+  /// their file for retry; the finalizer releases it after the last reference.
+  Future<void> dispose() async {
+    final file = _file;
+    if (file == null) return;
+    _cleanup.detach(this);
+    try { await file.parent.delete(recursive: true); } on FileSystemException { /* Already removed. */ }
+  }
+
+  /// Streams a provider into an owned spool. Every write is awaited (IOSink.add
+  /// alone is not backpressure). Only a 12-byte signature is retained. A failed
+  /// read, a too-large image or a cancelled source removes the partial spool.
+  static Future<DraftAttachment> fromStream(String name, Stream<List<int>> stream) async {
+    await _spoolReady;
+    final dir = await Directory.systemTemp.createTemp('dsh-attachment-');
+    final file = File('${dir.path}/body');
+    RandomAccessFile? output;
+    var retained = false;
+    try {
+      output = await file.open(mode: FileMode.write);
+      final prefix = BytesBuilder();
+      var size = 0;
+      String? type;
+      await for (final chunk in stream) {
+        if (prefix.length < 12) prefix.add(chunk.take(12 - prefix.length).toList());
+        type = inlineImageType(prefix.toBytes());
+        size += chunk.length;
+        if (type != null && size > maxImageBytes) throw FormatException(appL10n.stateAttachmentImageLimit(name));
+        await output.writeFrom(chunk);
+      }
+      await output.close();
+      output = null;
+      if (size == 0) throw FormatException(appL10n.stateAttachmentEmpty(name));
+      if (type != null) return DraftAttachment(name: name, bytes: await file.readAsBytes(), mediaType: type);
+      final attachment = DraftAttachment._file(name, file, size);
+      retained = true;
+      return attachment;
+    } finally {
+      try {
+        await output?.close();
+      } finally {
+        if (!retained) {
+          try { await dir.delete(recursive: true); } on FileSystemException { /* Already removed. */ }
+        }
+      }
+    }
+  }
 }
 
 /// Valid file picks plus the first rejected item, so an unreadable or oversized
@@ -53,20 +139,15 @@ class PickedAttachments {
 /// DSH's inline image limit (`SessionProjections.imageLimits` default).
 const maxImageBytes = 20 * 1024 * 1024;
 
-/// Files stream to the engine (`/api/session/uploadFileBinary`), so the
-/// transfer holds about one copy of the file; the picker still keeps the
-/// staged bytes (about two while assembling), so one message also has
-/// [maxMessageBytes]. On a host without that route the client falls back to
-/// base64 and refuses what one RPC frame can't hold.
+/// Legacy OHOS native picker budget; not a chat/file upload admission limit.
+/// iOS/Android file picker streams ordinary files into owned disk spools.
 const maxFileBytes = 200 * 1024 * 1024;
 
 /// At most this many attachments per message (DSH allows 20 images).
 const maxAttachments = 9;
 
-/// Bytes one message's attachments may hold. The picker and the tray keep
-/// every file in memory until the message is sent, so the ceiling is the
-/// phone's heap rather than the Host; the share path's Kotlin budget
-/// (`MAX_TOTAL_BYTES`) matches this.
+/// Bytes retained in the heap by inline images/legacy in-memory callers.
+/// Disk-backed ordinary files do not consume this memory budget.
 const maxMessageBytes = 400 * 1024 * 1024;
 
 /// Media type when [bytes] is an image DSH accepts inline, else null.
@@ -104,9 +185,6 @@ String? attachmentProblem(DraftAttachment a) {
   if (a.isImage && a.size > maxImageBytes) {
     return appL10n.stateAttachmentImageLimit(a.name);
   }
-  if (!a.isImage && a.size > maxFileBytes) {
-    return appL10n.stateAttachmentFileLimit(a.name);
-  }
   return null;
 }
 
@@ -114,7 +192,7 @@ String? attachmentProblem(DraftAttachment a) {
 int totalAttachmentBytes(Iterable<DraftAttachment> attachments) {
   var total = 0;
   for (final a in attachments) {
-    total += a.size;
+    total += a.memoryBytes;
   }
   return total;
 }
@@ -124,7 +202,7 @@ int totalAttachmentBytes(Iterable<DraftAttachment> attachments) {
 /// pile past [maxMessageBytes] (or [limit], a smaller carrier such as the web
 /// page's composer).
 String? attachmentBudgetProblem(int heldBytes, DraftAttachment a, {int limit = maxMessageBytes}) =>
-    heldBytes + a.size > limit ? appL10n.stateAttachmentTotalLimit : null;
+    heldBytes + a.memoryBytes > limit ? appL10n.stateAttachmentTotalLimit : null;
 
 /// The system pickers behind the composer's ＋ menu. Tests swap in a fake.
 abstract class AttachmentPicker {
@@ -203,8 +281,6 @@ Future<PickedAttachments> _readAttachmentFiles(
   required int heldBytes,
 }) async {
   final accepted = <DraftAttachment>[];
-  // Bytes already in the tray plus what this pick has retained so far: the
-  // budget covers the whole message, not one picker invocation.
   var usedBytes = heldBytes;
   String? problem;
   for (final file in picked) {
@@ -212,63 +288,23 @@ Future<PickedAttachments> _readAttachmentFiles(
       problem ??= appL10n.chatAttachmentLimit(maxAttachments);
       break;
     }
-    // Metadata can reject an oversized file without opening it, but cannot
-    // authorize a read: content providers may omit it or report a stale size.
-    final length = file.lengthSync();
-    if (length != null && length > maxFileBytes) {
-      problem ??= appL10n.stateAttachmentFileLimit(file.name);
-      continue;
-    }
-    if (length != null && usedBytes + length > maxMessageBytes) {
-      problem ??= appL10n.stateAttachmentTotalLimit;
-      continue;
-    }
-    final bytes = BytesBuilder(copy: false);
-    final prefix = Uint8List(12);
-    var prefixLength = 0;
-    String? mediaType;
-    var tooLarge = false;
-    var overMessageBudget = false;
+    DraftAttachment? attachment;
     try {
-      await for (final chunk in file.readAsByteStream()) {
-        // Signatures may span chunks. Inspect only the small prefix before
-        // retaining a chunk, and use image limits even with a misleading name.
-        final take = (prefix.length - prefixLength).clamp(0, chunk.length);
-        prefix.setRange(prefixLength, prefixLength + take, chunk);
-        prefixLength += take;
-        mediaType = inlineImageType(Uint8List.sublistView(prefix, 0, prefixLength));
-        final budget = mediaType == null ? maxFileBytes : maxImageBytes;
-        if ((length != null && length > budget) || chunk.length > budget - bytes.length) {
-          tooLarge = true;
-          break; // Cancels the stream without retaining the excess chunk.
-        }
-        if (chunk.length > maxMessageBytes - usedBytes - bytes.length) {
-          tooLarge = true;
-          overMessageBudget = true;
-          break;
-        }
-        bytes.add(chunk);
+      attachment = await DraftAttachment.fromStream(file.name, file.readAsByteStream());
+      final issue = attachmentProblem(attachment) ?? attachmentBudgetProblem(usedBytes, attachment);
+      if (issue != null) {
+        problem ??= issue;
+        await attachment.dispose();
+      } else {
+        accepted.add(attachment);
+        usedBytes += attachment.memoryBytes;
       }
-    } on Exception {
-      // Partial bytes are not an attachment and have not consumed usedBytes.
+    } on FormatException catch (error) {
+      problem ??= error.message;
+      await attachment?.dispose();
+    } catch (_) {
       problem ??= appL10n.stateShareReadFailed(file.name);
-      continue;
-    }
-    if (tooLarge) {
-      problem ??= overMessageBudget
-          ? appL10n.stateAttachmentTotalLimit
-          : (mediaType == null
-                ? appL10n.stateAttachmentFileLimit(file.name)
-                : appL10n.stateAttachmentImageLimit(file.name));
-      continue;
-    }
-    final attachment = DraftAttachment(name: file.name, bytes: bytes.takeBytes(), mediaType: mediaType);
-    final issue = attachmentProblem(attachment) ?? attachmentBudgetProblem(usedBytes, attachment);
-    if (issue != null) {
-      problem ??= issue;
-    } else {
-      accepted.add(attachment);
-      usedBytes += attachment.size;
+      await attachment?.dispose();
     }
   }
   return PickedAttachments(accepted, problem: problem);

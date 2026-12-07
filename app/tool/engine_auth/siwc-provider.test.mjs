@@ -80,7 +80,7 @@ function sse(...events) {
   return new Response(events.map(frame).join(''), { headers: { 'content-type': 'text/event-stream' } })
 }
 
-function harness(handler, { signedIn = true, token = async () => fakeToken, getAttachments } = {}) {
+function harness(handler, { signedIn = true, token = async () => fakeToken, getAttachments, getSpeedSettings } = {}) {
   let adapter
   const routes = []
   const requests = []
@@ -92,7 +92,7 @@ function harness(handler, { signedIn = true, token = async () => fakeToken, getA
       return Object.assign(() => routes.push([]), { replace: (next) => routes.push(next) })
     },
   }
-  const lifecycle = registerSiwcProvider({ llm, oauth, getAttachments, fetch: async (url, init) => {
+  const lifecycle = registerSiwcProvider({ llm, oauth, getAttachments, getSpeedSettings, fetch: async (url, init) => {
     requests.push({ url, ...init })
     return handler(url, init)
   } })
@@ -626,4 +626,54 @@ test('an already-cancelled request never acquires a credential or reaches fetch'
     token: () => assert.fail('unexpected token request'),
   })
   await assert.rejects(collect(adapter.stream({ ...options, signal: AbortSignal.abort() })), { code: 'ABORTED' })
+})
+
+
+test('speed settings are shared live, preserve tool turns, and never infer acceleration from response echo', async () => {
+  let speedTier = 'ultrafast'
+  let declared = true
+  const { adapter, lifecycle, requests } = harness((url) => {
+    if (url.endsWith('/models')) return Response.json({ models: [
+      { slug: 'gpt-catalog', visibility: 'list', ...(declared ? { service_tiers: [{ id: 'ultrafast' }] } : {}) },
+    ] })
+    return sse(started, delta, ended, { ...complete, response: { ...complete.response, service_tier: 'default' } })
+  }, { getSpeedSettings: () => ({ speedTier }) })
+  const send = async (id, extra = {}) => {
+    await collect(adapter.stream({ ...options, model: id, ...extra }))
+    const request = requests.at(-1)
+    return { body: JSON.parse(request.body), hint: request.headers['x-codex-routing-hint'] }
+  }
+  try {
+    await adapter.listModels()
+    assert.equal((await send('gpt-catalog')).body.service_tier, 'ultrafast')
+    declared = false
+    await adapter.listModels()
+    assert.equal((await send('gpt-catalog')).body.service_tier, 'priority')
+    for (const [tier, id, wire] of [
+      ['standard', 'gpt-6-astra', undefined],
+      ['fast', 'gpt-6-astra', 'priority'],
+      ['ultrafast', 'gpt-6-astra', 'ultrafast'],
+      ['ultrafast', 'gpt-6.1-sol', 'priority'],
+      ['ultrafast', 'mock-text', undefined],
+    ]) {
+      speedTier = tier
+      const request = await send(id)
+      assert.equal(request.body.service_tier, wire)
+      assert.equal(request.hint, `model=${id}${wire ? ';tier=' + wire : ''}`)
+    }
+    speedTier = 'fast'
+    const request = await send('gpt-6-astra', { messages: [
+      ...options.messages,
+      { role: 'assistant', source: { provider, model: 'gpt-6-astra' }, content: [{ type: 'tool-call', id: 'call_1', name: 'echo', arguments: '{}' }] },
+      { role: 'tool', toolCallId: 'call_1', content: [{ type: 'text', text: 'tool result' }] },
+    ] })
+    assert.equal(request.body.service_tier, 'priority')
+    assert.ok(request.body.input.some(item => item.type === 'function_call_output'))
+    speedTier = 'ultrafast'
+    const call = await adapter.prepareCall(provider, 'gpt-6-astra')
+    await collect(call.stream({ ...options, model: 'gpt-6-astra' }))
+    assert.equal(JSON.parse(requests.at(-1).body).service_tier, 'ultrafast')
+    lifecycle.invalidate({ stopRequests: false })
+    assert.equal((await send('gpt-catalog')).body.service_tier, 'priority')
+  } finally { lifecycle.dispose() }
 })
