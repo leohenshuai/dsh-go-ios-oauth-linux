@@ -185,6 +185,11 @@ String? attachmentProblem(DraftAttachment a) {
   if (a.isImage && a.size > maxImageBytes) {
     return appL10n.stateAttachmentImageLimit(a.name);
   }
+  // Legacy in-memory callers still need a per-file heap guard. Ordinary
+  // disk-backed picks have memoryBytes == 0 and remain size-unrestricted.
+  if (!a.isImage && a.memoryBytes > maxFileBytes) {
+    return appL10n.stateAttachmentFileLimit(a.name);
+  }
   return null;
 }
 
