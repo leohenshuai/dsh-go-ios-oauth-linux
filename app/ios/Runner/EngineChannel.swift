@@ -551,7 +551,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       return releaseEngine
     }
     do {
-      let guest = try NativeGuestKernelAccess.shared.reserveRootfsMutation()
+      let guest = try NativeGuestKernelAccess.shared.reserveExternalAccess()
       return {
         guest.release()
         releaseEngine()

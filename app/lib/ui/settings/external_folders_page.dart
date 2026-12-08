@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/l10n.dart';
 import '../shell/page_frame.dart';
+import '../theme/app_icons.dart';
 
 /// App-owned native consent; never sends a path or bookmark to a host client.
 class ExternalFoldersPage extends StatefulWidget {
@@ -24,6 +25,30 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
   void initState() {
     super.initState();
     unawaited(_update());
+  }
+
+  Future<void> _revoke(String id) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final l10n = dialogContext.l10n;
+        return AlertDialog(
+          title: Text(l10n.externalFoldersRemove),
+          content: Text(l10n.externalFoldersRevokeBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(MaterialLocalizations.of(dialogContext).cancelButtonLabel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.externalFoldersRemove),
+            ),
+          ],
+        );
+      },
+    );
+    if (mounted && accepted == true) await _update(method: 'remove', id: id);
   }
 
   Future<void> _update({String? method, String? id}) async {
@@ -72,7 +97,7 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
         for (final folder in _folders)
           ListTile(
             key: ValueKey(folder.id),
-            leading: const Icon(Icons.folder_outlined),
+            leading: const Icon(AppIcons.files),
             title: Text(folder.name),
             onTap: _busy
                 ? null
@@ -83,12 +108,12 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
                   ),
             trailing: IconButton(
               tooltip: l10n.externalFoldersRemove,
-              onPressed: _busy ? null : () => _update(method: 'remove', id: folder.id),
-              icon: const Icon(Icons.link_off),
+              onPressed: _busy ? null : () => _revoke(folder.id),
+              icon: const Icon(AppIcons.stopSharing),
             ),
           ),
         ListTile(
-          leading: const Icon(Icons.create_new_folder_outlined),
+          leading: const Icon(AppIcons.newFolder),
           title: Text(l10n.externalFoldersAdd),
           onTap: _busy ? null : () => _update(method: 'pick'),
         ),
@@ -148,12 +173,67 @@ class _ExternalFolderBrowserState extends State<_ExternalFolderBrowser> {
     }
   }
 
+  Future<void> _copy(String name) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final l10n = dialogContext.l10n;
+        return AlertDialog(
+          title: Text(l10n.externalFoldersCopy),
+          content: Text(l10n.externalFoldersCopyBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(MaterialLocalizations.of(dialogContext).cancelButtonLabel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(l10n.externalFoldersCopy),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || accepted != true || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final relativePath = await _channel.invokeMethod<String>('copyIntoWorkspace', {
+        'id': widget.id,
+        'components': [...widget.components, name],
+      });
+      if (!mounted || relativePath == null) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(dialogContext.l10n.externalFoldersCopied),
+          content: SelectableText(relativePath),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(MaterialLocalizations.of(dialogContext).closeButtonLabel),
+            ),
+          ],
+        ),
+      );
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _error = error.code);
+    } on MissingPluginException {
+      if (mounted) setState(() => _error = 'unavailable');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final error = switch (_error) {
       null => null,
       'engine_busy' => l10n.externalFoldersEngineBusy,
+      'file_too_large' => l10n.externalFoldersFileTooLarge,
       _ => l10n.externalFoldersFailed,
     };
     return AppPage.list(
@@ -166,7 +246,7 @@ class _ExternalFolderBrowserState extends State<_ExternalFolderBrowser> {
             trailing: IconButton(
               onPressed: _busy ? null : _load,
               tooltip: l10n.externalFoldersRetry,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.retry),
             ),
           ),
         if (!_busy && error == null && _entries.isEmpty)
@@ -174,10 +254,12 @@ class _ExternalFolderBrowserState extends State<_ExternalFolderBrowser> {
         if (error == null)
           for (final entry in _entries)
             ListTile(
-              leading: Icon(entry.isDirectory ? Icons.folder_outlined : Icons.description_outlined),
+              leading: Icon(entry.isDirectory ? AppIcons.files : AppIcons.shareFile),
               title: Text(entry.name),
-              onTap: _busy || !entry.isDirectory || widget.components.length >= 32
+              onTap: _busy || widget.components.length >= 32
                   ? null
+                  : !entry.isDirectory
+                  ? () => _copy(entry.name)
                   : () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
                         builder: (_) => _ExternalFolderBrowser(

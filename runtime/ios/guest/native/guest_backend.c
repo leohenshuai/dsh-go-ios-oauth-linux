@@ -36,6 +36,7 @@ static struct dsh_crash_guard crash_guard = DSH_CRASH_GUARD_INIT;
 static struct dsh_path_span *protected;
 static size_t protected_count;
 static int workspace_mounted, temp_mounted, waiting, install_change;
+static int external_access; // Set by successful begin, cleared by its matching end; gate held.
 
 static int host_error(int e) {
   switch (e) {
@@ -77,7 +78,7 @@ int dsh_guest_initialize(const struct dsh_guest_options *options) {
       !options->protected_count || options->protected_count > 128) return EINVAL;
   char root[PATH_MAX], data[PATH_MAX], directory[PATH_MAX];
   pthread_mutex_lock(&gate);
-  if (install_change) { pthread_mutex_unlock(&gate); return EBUSY; }
+  if (install_change || external_access) { pthread_mutex_unlock(&gate); return EBUSY; }
   // The install lease also protects root lookup: never carry a canonical path
   // across a concurrent uninstall. Preflight failures have not entered iSH.
   if (!realpath(options->root, root)) {
@@ -253,7 +254,7 @@ int dsh_guest_start_with_permissions(const struct dsh_guest_request *request,
   char *env = pack(request->env, request->envc, 1);
   if (!env) { int e = errno; free(args); return e; }
   pthread_mutex_lock(&gate);
-  int e = state == DSH_GUEST_RUNNING ? EBUSY :
+  int e = external_access || state == DSH_GUEST_RUNNING ? EBUSY :
           state != DSH_GUEST_READY ? EIO : 0;
   dsh_root *workspace = NULL, *temporary = NULL;
   struct task *saved = current, *task = NULL;
@@ -475,14 +476,14 @@ int dsh_guest_crash_status(const char *directory, int *suspended) {
 int dsh_guest_crash_resume(const char *directory) {
   pthread_mutex_lock(&gate);
   int e = state == DSH_GUEST_RUNNING || state == DSH_GUEST_QUARANTINED ||
-          install_change ? EBUSY : dsh_crash_resume(directory, &crash_guard);
+          install_change || external_access ? EBUSY : dsh_crash_resume(directory, &crash_guard);
   pthread_mutex_unlock(&gate);
   return e;
 }
 
 int dsh_guest_begin_install_change(void) {
   pthread_mutex_lock(&gate);
-  int e = state != DSH_GUEST_COLD || install_change ? EBUSY : 0;
+  int e = state != DSH_GUEST_COLD || install_change || external_access ? EBUSY : 0;
   if (!e) install_change = 1;
   pthread_mutex_unlock(&gate);
   return e;
@@ -490,6 +491,24 @@ int dsh_guest_begin_install_change(void) {
 void dsh_guest_end_install_change(void) {
   pthread_mutex_lock(&gate);
   install_change = 0;
+  pthread_mutex_unlock(&gate);
+}
+
+int dsh_guest_begin_external_access(void) {
+  pthread_mutex_lock(&gate);
+  // READY is published after initialization with no job, or after wait has
+  // joined job/stdio threads, reaped tasks, closed stdin, and unmounted both
+  // job mounts. In-progress wait stays RUNNING; incomplete cleanup quarantines.
+  int e = external_access || install_change ||
+          (state != DSH_GUEST_COLD && state != DSH_GUEST_READY) ? EBUSY : 0;
+  if (!e) external_access = 1;
+  pthread_mutex_unlock(&gate);
+  return e;
+}
+
+void dsh_guest_end_external_access(void) {
+  pthread_mutex_lock(&gate);
+  external_access = 0;
   pthread_mutex_unlock(&gate);
 }
 

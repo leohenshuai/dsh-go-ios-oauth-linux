@@ -57,6 +57,7 @@ jobs:
           fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Resolve locked Flutter dependencies
+        id: flutter_deps
         run: |
           set -euo pipefail
           python3 app/tool/l10n_merge.py --no-gen
@@ -65,6 +66,7 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter gen-l10n
       - name: Prepare pinned Flutter test fonts
+        id: test_fonts
         run: |
           set -euo pipefail
           font_dir="$RUNNER_TEMP/dsh-test-fonts"
@@ -102,13 +104,13 @@ jobs:
           git diff 02c19cb6e11a48d751762bda7aed4b78545a9114 HEAD -- lib/ui/bots test/bots test/support/test_fonts.dart test/shell/golden_harness.dart
           flutter test test/bots/bots_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/bots-golden.log"
       - name: Targeted system-entry share ownership regressions
-        if: inputs.diagnostic != true
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail
           flutter test test/system_entry/system_entry_flow_test.dart test/system_entry/share_new_draft_budget_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/system-entry-share-regressions.log"
       - name: Targeted run information timezone and golden regressions
-        if: inputs.diagnostic != true
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail
@@ -123,33 +125,48 @@ jobs:
           PY
           flutter test test/chat/run_info_golden_test.dart test/chat/session_sync_screen_test.dart test/providers/speed_tier_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/run-info-regressions.log"
       - name: Targeted attachment compatibility regressions
-        if: inputs.diagnostic != true
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail
           flutter test test/chat/attachments_test.dart test/chat/attachment_file_budget_test.dart test/chat/send_controller_test.dart test/session/workspace_upload_test.dart test/links/share_consumption_test.dart test/ohos/attachment_files_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/attachment-regressions.log"
       - name: Targeted subscription wording and notice regressions
-        if: inputs.diagnostic != true
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail
           flutter test test/integration/wiring_test.dart test/chat/notice_action_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/subscription-notice-regressions.log"
       - name: Targeted drawer emoji golden regressions
-        if: inputs.diagnostic != true
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail
           flutter test test/drawer/drawer_golden_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/drawer-golden-regressions.log"
-      - name: Analyze and test Flutter changes
-        if: inputs.diagnostic != true
+      - name: Check iOS settings and icon regressions
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail
+          flutter test test/icons/app_icons_test.dart test/common/ios_local_command_settings_test.dart --reporter expanded 2>&1 | tee "$RUNNER_TEMP/ios-settings-tests.log"
+      - name: Analyze and test Flutter changes
+        if: ${{ !cancelled() && inputs.diagnostic != true && steps.test_fonts.outcome == 'success' }}
+        working-directory: app
+        run: |
+          set -euo pipefail
+          failed=0
           for package in dsh_client dsh_remote; do
-            (cd "../packages/$package" && dart pub get && dart analyze && dart test --fail-fast)
+            (
+              cd "../packages/$package" || exit 1
+              dart pub get || exit 1
+              failed=0
+              dart analyze || failed=1
+              dart test || failed=1
+              exit "$failed"
+            ) 2>&1 | tee "$RUNNER_TEMP/$package-checks.log" || failed=1
           done
-          flutter analyze
-          flutter test --fail-fast
+          flutter analyze 2>&1 | tee "$RUNNER_TEMP/flutter-analyze.log" || failed=1
+          flutter test 2>&1 | tee "$RUNNER_TEMP/flutter-full-tests.log" || failed=1
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -195,6 +212,7 @@ jobs:
           fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Resolve locked Flutter dependencies
+        id: flutter_deps
         run: |
           set -euo pipefail
           python3 app/tool/l10n_merge.py --no-gen
@@ -215,21 +233,33 @@ jobs:
           node --test tooling/ios/guest-tests/root-grants.test.mjs
           node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
       - name: Test iOS external folder path containment
+        if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
         run: |
           set -euo pipefail
           xcrun swiftc app/ios/Runner/ExternalFolderContents.swift \
             tooling/ios/tests/ExternalFolderContentsTests.swift \
             -o "$RUNNER_TEMP/external-folder-tests"
           "$RUNNER_TEMP/external-folder-tests"
-      - name: Test iOS command environment isolation
+      - name: Test explicit external file copy into the workspace
+        if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
         run: |
           set -euo pipefail
-          node --test tooling/ios/tests/command-environment.test.mjs
+          xcrun swiftc app/ios/Runner/ExternalFolderImport.swift \
+            app/ios/Runner/ExternalWorkspaceCopy.swift \
+            tooling/ios/tests/ExternalFolderImportTests.swift \
+            -o "$RUNNER_TEMP/external-file-copy-tests"
+          "$RUNNER_TEMP/external-file-copy-tests"
+      - name: Test iOS command environment isolation
+        if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node --test tooling/ios/tests/command-environment.test.mjs tooling/ios/tests/external-folder-admission.test.mjs
           xcrun swiftc app/ios/Runner/CommandEnvironmentStore.swift \
             tooling/ios/tests/CommandEnvironmentStoreTests.swift \
             -o "$RUNNER_TEMP/command-env-tests"
           "$RUNNER_TEMP/command-env-tests"
       - name: Test iOS Node file policy and GPT-6.2 backport
+        if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
         run: |
           set -euo pipefail
           policy_fixture="$RUNNER_TEMP/ios-node-file-policy"
@@ -243,10 +273,13 @@ jobs:
           python3 -B runtime/tests/piai-gpt62-models.test.py
           node --test runtime/tests/piai-gpt62-request.test.mjs
       - name: Prepare pinned native engine
+        id: engine_files
+        if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
         run: |
           set -euo pipefail
           bash tooling/ios/prepare-engine.sh 2>&1 | tee "$RUNNER_TEMP/prepare.log"
       - name: Test OAuth against the composed engine
+        if: ${{ !cancelled() && steps.engine_files.outcome == 'success' }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/oauth-runtime"
@@ -263,6 +296,8 @@ jobs:
           node --test runtime/tests/piai-speed-tier.test.mjs
           node --test --test-concurrency=1 app/tool/engine_auth/*.test.mjs
       - name: Install iSH build tools
+        id: ish_tools
+        if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
         run: |
           set -euo pipefail
           brew install llvm lld
@@ -272,10 +307,13 @@ jobs:
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
       - name: Compile iSH device frameworks
+        id: ish_frameworks
+        if: ${{ !cancelled() && steps.engine_files.outcome == 'success' && steps.ish_tools.outcome == 'success' }}
         run: |
           set -euo pipefail
           bash tooling/ios/build-guest-addon.sh iphoneos app/ios/Engine/build/iphoneos/guest 2>&1 | tee "$RUNNER_TEMP/ish-device.log"
       - name: Build unsigned iOS application
+        if: ${{ !cancelled() && steps.ish_frameworks.outcome == 'success' }}
         working-directory: app
         run: |
           set -euo pipefail

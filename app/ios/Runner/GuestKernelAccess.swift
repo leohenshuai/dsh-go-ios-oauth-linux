@@ -19,6 +19,8 @@ final class NativeGuestKernelAccess: GuestKernelAccess {
     let status: Status?
     let begin: Status?
     let end: End?
+    let externalBegin: Status?
+    let externalEnd: End?
     let crashStatus: CrashStatus?
     let crashResume: CrashResume?
   }
@@ -44,9 +46,14 @@ final class NativeGuestKernelAccess: GuestKernelAccess {
        let crashResumeSymbol = dlsym(handle, "dsh_guest_crash_resume") {
       value = Symbols(handle: handle, status: unsafeBitCast(statusSymbol, to: Status.self),
         begin: unsafeBitCast(beginSymbol, to: Status.self), end: unsafeBitCast(endSymbol, to: End.self),
+        externalBegin: dlsym(handle, "dsh_guest_begin_external_access").map { unsafeBitCast($0, to: Status.self) },
+        externalEnd: dlsym(handle, "dsh_guest_end_external_access").map { unsafeBitCast($0, to: End.self) },
         crashStatus: unsafeBitCast(crashStatusSymbol, to: CrashStatus.self),
         crashResume: unsafeBitCast(crashResumeSymbol, to: CrashResume.self))
-    } else { value = Symbols(handle: handle, status: nil, begin: nil, end: nil, crashStatus: nil, crashResume: nil) }
+    } else {
+      value = Symbols(handle: handle, status: nil, begin: nil, end: nil,
+        externalBegin: nil, externalEnd: nil, crashStatus: nil, crashResume: nil)
+    }
     loaded = value
     return value
   }
@@ -83,6 +90,19 @@ final class NativeGuestKernelAccess: GuestKernelAccess {
       return GuestFailure("busy", "Linux is in use; retry after it stops, or restart the app if its kernel failed.")
     }
     return GuestFailure(code == ENOSPC ? "no_space" : "io", message)
+  }
+
+  /// This distinct native lease can admit a fully reaped READY kernel, without
+  /// permitting rootfs install changes after boot. It is never a status poll.
+  func reserveExternalAccess() throws -> GuestRootfsLease {
+    let value = symbols()
+    guard let begin = value.externalBegin, let end = value.externalEnd else {
+      throw GuestFailure("unavailable", "External folder access is unavailable in this build.")
+    }
+    guard begin() == 0 else {
+      throw GuestFailure("busy", "Linux is active or has not finished cleaning up.")
+    }
+    return NativeGuestRootfsLease(end: end)
   }
 
   func reserveRootfsMutation() throws -> GuestRootfsLease {

@@ -38,13 +38,21 @@ typedef int (*dsh_guest_output)(void *, int stream, uint64_t end_offset,
 int dsh_guest_initialize(const struct dsh_guest_options *);
 int dsh_guest_begin_install_change(void);
 void dsh_guest_end_install_change(void);
+// Process-wide exclusion for trusted external-scope access, not authorization.
+// Returns 0 in COLD or settled READY, or EBUSY if a job, quarantine, or either
+// lease prevents acquisition. While held, initialize, start, crash resume and
+// install-change begin return EBUSY for valid calls. Pair each successful begin
+// with exactly one end; do not call end after a failed begin. This neither
+// mounts host directories nor permits changes to the guest installation.
+int dsh_guest_begin_external_access(void);
+void dsh_guest_end_external_access(void);
 // directory is the trusted dsh-guest installation base (parent of rootfs).
 // An interrupted task suspends new kernel entry with EOWNERDEAD. This includes
 // process termination/jetsam, not only a proved kernel crash. No task data is
 // stored. Queries never initialize the kernel; absent directories are clear.
 int dsh_guest_crash_status(const char *directory, int *suspended);
 // Explicit user action only. Does not restart/reset the kernel; RUNNING,
-// QUARANTINED or an installation lease returns EBUSY. Refresh the engine's
+// QUARANTINED or either lease returns EBUSY. Refresh the engine's
 // startup snapshot after success. Returns positive host errno on failure.
 int dsh_guest_crash_resume(const char *directory);
 int dsh_guest_start(const struct dsh_guest_request *, dsh_guest_output, void *,

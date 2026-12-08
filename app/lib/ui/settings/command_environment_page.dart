@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../l10n/l10n.dart';
 import '../shell/page_frame.dart';
+import '../theme/app_icons.dart';
 
 class CommandEnvironmentPage extends StatefulWidget {
   const CommandEnvironmentPage({super.key});
@@ -137,7 +138,7 @@ class _CommandEnvironmentPageState extends State<CommandEnvironmentPage> {
                 IconButton(
                   onPressed: _busy ? null : () => _reveal(variable),
                   tooltip: l10n.iosCommandEnvReveal,
-                  icon: const Icon(Icons.visibility_outlined),
+                  icon: const Icon(AppIcons.showSecret),
                 ),
                 Switch(
                   value: variable.enabled,
@@ -151,13 +152,13 @@ class _CommandEnvironmentPageState extends State<CommandEnvironmentPage> {
                 IconButton(
                   onPressed: _busy ? null : () => _delete(variable),
                   tooltip: l10n.iosCommandEnvDelete,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const Icon(AppIcons.delete),
                 ),
               ],
             ),
           ),
         ListTile(
-          leading: const Icon(Icons.add),
+          leading: const Icon(AppIcons.add),
           title: Text(l10n.iosCommandEnvAdd),
           onTap: _busy ? null : () => _edit(),
         ),

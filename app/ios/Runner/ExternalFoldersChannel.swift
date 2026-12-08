@@ -98,6 +98,35 @@ final class ExternalFoldersChannel: NSObject, UIDocumentPickerDelegate,
           }
         }
       }
+    case "copyIntoWorkspace":
+      guard EngineChannel.isBundled else { return result(Self.failure("unavailable")) }
+      guard let args = call.arguments as? [String: Any], args.count == 2,
+        let rawID = args["id"] as? String, rawID.utf8.count == 36,
+        let id = UUID(uuidString: rawID),
+        let components = args["components"] as? [String], components.count <= 32,
+        let name = components.last
+      else { return result(Self.failure("invalid")) }
+      io.async { [bookmarks, acquireGate] in
+        let outcome = Result<String, Error> {
+          let release: () -> Void
+          do { release = try acquireGate() } catch { throw GateUnavailable() }
+          defer { release() }
+          var copiedPath: String?
+          try bookmarks.withFolderAccess(id: id) { root in
+            copiedPath = try ExternalWorkspaceCopy.publish(name: name) { output in
+              _ = try ExternalFolderImport.copy(rootURL: root, components: components, to: output)
+            }
+          }
+          guard let copiedPath else { throw ExternalWorkspaceCopy.Failure.unavailable }
+          return copiedPath
+        }
+        DispatchQueue.main.async {
+          switch outcome {
+          case .success(let relativePath): result(relativePath)
+          case .failure(let error): result(Self.reply(to: .failure(error)))
+          }
+        }
+      }
     case "remove":
       guard let args = call.arguments as? [String: Any], args.count == 1,
         let rawID = args["id"] as? String, rawID.utf8.count == 36,
@@ -183,6 +212,7 @@ final class ExternalFoldersChannel: NSObject, UIDocumentPickerDelegate,
     case .success: return nil
     case .failure(let error):
       if error is GateUnavailable { return failure("engine_busy") }
+      if (error as? ExternalFolderImport.CopyError) == .sizeLimitExceeded { return failure("file_too_large") }
       switch error as? ExternalFolderBookmarks.RegistryError {
       case .some(.limitReached): return failure("limit")
       case .some(.busy): return failure("busy")

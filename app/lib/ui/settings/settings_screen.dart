@@ -276,7 +276,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
             if (ios)
               ListTile(
-                leading: const Icon(Icons.folder_outlined),
+                leading: const Icon(AppIcons.files),
                 title: Text(l10n.externalFoldersTitle),
                 onTap: () => _push(context, const ExternalFoldersPage()),
               ),
@@ -314,7 +314,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
             if (ios)
               ListTile(
-                leading: const Icon(Icons.terminal),
+                leading: const Icon(AppIcons.command),
                 title: Text(l10n.iosCommandEnvTitle),
                 onTap: () => _push(context, const CommandEnvironmentPage()),
               ),
