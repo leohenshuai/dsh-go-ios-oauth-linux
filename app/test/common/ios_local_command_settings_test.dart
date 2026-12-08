@@ -55,6 +55,9 @@ void main() {
       {'id': id, 'components': ['fixture.tar.gz']},
     ]);
     expect(find.text('DSH-Go/ImportedExternal/copy/fixture.tar.gz'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('revocation follows confirmation and uses only the bookmark ID', (tester) async {

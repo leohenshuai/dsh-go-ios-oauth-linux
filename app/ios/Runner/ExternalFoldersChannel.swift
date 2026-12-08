@@ -106,10 +106,10 @@ final class ExternalFoldersChannel: NSObject, UIDocumentPickerDelegate,
         let components = args["components"] as? [String], components.count <= 32,
         let name = components.last
       else { return result(Self.failure("invalid")) }
-      io.async { [bookmarks, acquireGate] in
+      io.async { [bookmarks] in
         let outcome = Result<String, Error> {
           let release: () -> Void
-          do { release = try acquireGate() } catch { throw GateUnavailable() }
+          do { release = try EngineChannel.acquireExternalCopyGate() } catch { throw GateUnavailable() }
           defer { release() }
           var copiedPath: String?
           try bookmarks.withFolderAccess(id: id) { root in

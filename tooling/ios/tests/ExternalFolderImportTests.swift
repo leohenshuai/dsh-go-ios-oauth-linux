@@ -87,14 +87,27 @@ private struct ExternalFolderImportTests {
         // Exercise publishing and rollback in an isolated, synthetic workspace.
         let support = fixture.appendingPathComponent("Application Support", isDirectory: true)
         try files.createDirectory(at: support, withIntermediateDirectories: false)
+        let working = support.appendingPathComponent("runtime/rootfs/root/workspace", isDirectory: true)
+        let imports = working.appendingPathComponent("DSH-Go/ImportedExternal", isDirectory: true)
+        let staging = support.appendingPathComponent("ExternalImportStaging", isDirectory: true)
+        try ExternalWorkspaceCopy.cleanInterruptedImports(in: support)
+        try check(!files.fileExists(atPath: staging.path), "cleanup does not create staging")
         let copied = try ExternalWorkspaceCopy.publish(in: support, name: "样本") { target in
             _ = try Importer.copy(rootURL: root, components: ["nested", "样本"], to: target)
+            let pending = try files.contentsOfDirectory(atPath: staging.path)
+            try check(pending.count == 1 && pending[0].hasSuffix(".partial"), "stage only outside workspace")
+            try check(try Data(contentsOf: staging.appendingPathComponent(pending[0])) == payload,
+                      "temporary bytes are in staging during the copy")
+            for bucket in try files.contentsOfDirectory(atPath: imports.path) {
+                try check(try files.contentsOfDirectory(atPath: imports.appendingPathComponent(bucket).path).isEmpty,
+                          "unpublished bytes are absent from the workspace")
+            }
         }
         try check(copied.hasPrefix("DSH-Go/ImportedExternal/"), "return only a relative workspace path")
-        let working = support.appendingPathComponent("runtime/rootfs/root/workspace", isDirectory: true)
-        try check(try Data(contentsOf: working.appendingPathComponent(copied)) == payload, "published copy bytes")
-        let imports = working.appendingPathComponent("DSH-Go/ImportedExternal", isDirectory: true)
-        let publishedFolder = working.appendingPathComponent(copied).deletingLastPathComponent()
+        let publishedFile = working.appendingPathComponent(copied)
+        try check(try Data(contentsOf: publishedFile) == payload, "published copy bytes")
+        try check(try files.contentsOfDirectory(atPath: staging.path).isEmpty, "publication consumed staging file")
+        let publishedFolder = publishedFile.deletingLastPathComponent()
         try check(try files.contentsOfDirectory(atPath: publishedFolder.path) == ["样本"],
                   "successful publication leaves no partial file")
         do {
@@ -112,7 +125,7 @@ private struct ExternalFolderImportTests {
             _ = try ExternalWorkspaceCopy.publish(in: support, name: "collision") { target in
                 let newImports = try files.contentsOfDirectory(atPath: imports.path)
                 guard let destination = newImports.first(where: { !originalImports.contains($0) }) else {
-                    throw Failure.assertion("missing staging folder")
+                    throw Failure.assertion("missing destination bucket")
                 }
                 let existing = imports.appendingPathComponent(destination).appendingPathComponent("collision")
                 try Data([9, 8]).write(to: existing)
@@ -125,6 +138,46 @@ private struct ExternalFolderImportTests {
         try check(try Data(contentsOf: collision) == Data([9, 8]), "concurrent entry was preserved")
         try check(try files.contentsOfDirectory(atPath: collision.deletingLastPathComponent().path) == ["collision"],
                   "collision cleanup removed only the staging file")
+        try check(try files.contentsOfDirectory(atPath: staging.path).isEmpty,
+                  "failed imports did not leave staged files")
+
+        // Recreate a crash residue without killing the fixture process. Even a
+        // workspace file with the identical basename is not a cleanup target.
+        let partialName = UUID().uuidString.lowercased() + ".partial"
+        let partial = staging.appendingPathComponent(partialName)
+        let workspacePartial = publishedFolder.appendingPathComponent(partialName)
+        try Data([4, 5]).write(to: workspacePartial)
+        try makeSizedFile(partial, size: 123)
+        let unexpected = staging.appendingPathComponent("unrecognized")
+        try Data([6, 7]).write(to: unexpected)
+        try expectWorkspaceUnavailable { try ExternalWorkspaceCopy.cleanInterruptedImports(in: support) }
+        try check(files.fileExists(atPath: partial.path), "invalid layout leaves recognized artifacts alone")
+        try check(try Data(contentsOf: unexpected) == Data([6, 7]), "unexpected data was not deleted")
+        try files.removeItem(at: unexpected)
+
+        let stagedLink = staging.appendingPathComponent(UUID().uuidString.lowercased() + ".partial")
+        try files.createSymbolicLink(at: stagedLink, withDestinationURL: source)
+        try expectWorkspaceUnavailable { try ExternalWorkspaceCopy.cleanInterruptedImports(in: support) }
+        try check(try files.destinationOfSymbolicLink(atPath: stagedLink.path) == source.path,
+                  "cleanup refused the symlink even with a controlled name")
+        try files.removeItem(at: stagedLink)
+        try ExternalWorkspaceCopy.cleanInterruptedImports(in: support)
+        try ExternalWorkspaceCopy.cleanInterruptedImports(in: support)
+        try check(try files.contentsOfDirectory(atPath: staging.path).isEmpty, "interrupted copy cleaned")
+        try check(try Data(contentsOf: source) == payload, "cleanup preserved original bytes")
+        try check(try Data(contentsOf: publishedFile) == payload, "cleanup preserved ready copy bytes")
+        try check(try Data(contentsOf: collision) == Data([9, 8]), "cleanup preserved colliding workspace file")
+        try check(try Data(contentsOf: workspacePartial) == Data([4, 5]), "cleanup never scans the workspace")
+
+        try files.removeItem(at: staging)
+        try files.createSymbolicLink(at: staging, withDestinationURL: outside)
+        try expectWorkspaceUnavailable { try ExternalWorkspaceCopy.cleanInterruptedImports(in: support) }
+        try expectWorkspaceUnavailable {
+            _ = try ExternalWorkspaceCopy.publish(in: support, name: "redirect") { _ in
+                throw Failure.assertion("followed staging directory symlink")
+            }
+        }
+        try check(try Data(contentsOf: outsideFile) == payload, "staging directory symlink target was untouched")
         print("ExternalFolderImport tests passed")
     }
 
@@ -137,6 +190,15 @@ private struct ExternalFolderImportTests {
 
     private static func check(_ condition: Bool, _ message: String) throws {
         guard condition else { throw Failure.assertion(message) }
+    }
+
+    private static func expectWorkspaceUnavailable(_ run: () throws -> Void) throws {
+        do {
+            try run()
+        } catch ExternalWorkspaceCopy.Failure.unavailable {
+            return
+        }
+        throw Failure.assertion("expected workspace copy to be unavailable")
     }
 
     private static func expect(_ expected: Importer.CopyError, _ run: () throws -> Int64) throws {

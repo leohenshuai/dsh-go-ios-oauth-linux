@@ -34,3 +34,18 @@ test('external authorization can lease settled Linux without expanding installat
   assert.match(wait, /unmount_job\(\)[\s\S]*state = e \? DSH_GUEST_QUARANTINED : DSH_GUEST_READY/);
   assert.match(swift, /NativeGuestKernelAccess\.shared\.reserveExternalAccess\(\)/);
 });
+
+test('workspace copy serializes with reset, recovery install, and engine startup', () => {
+  const copy = section(swift, 'static func acquireExternalCopyGate()', 'private static let notice');
+  assert.match(copy, /acquireWorkspaceMutation\(\)[\s\S]*dsh-runtime-reset\.json[\s\S]*acquireExternalFolderGate\(\)/);
+  const install = section(swift, 'private func install(done:', '// MARK: Reset');
+  assert.match(install, /acquireWorkspaceMutation\(\)[\s\S]*resetSelection\(\)[\s\S]*wipe\(keeping: kept\)[\s\S]*releaseWorkspace\(\)/);
+  const reset = section(swift, 'private func reset(keep:', 'private var resetFile');
+  assert.match(reset, /acquireWorkspaceMutation\(\)[\s\S]*releaseWorkspace: releaseWorkspace/);
+  assert.match(reset, /guard DispatchTime\.now\(\) < deadline else \{\s+releaseWorkspace\(\)/);
+  assert.match(reset, /try wipe\(keeping: kept\) \}\s+releaseWorkspace\(\)/);
+  const start = section(swift, 'private func begin(_ environment:', 'try native?.begin(');
+  assert.match(start, /acquireWorkspaceMutation\(\)[\s\S]*defer \{\s+releaseWorkspace\(\)[\s\S]*collect\(\)[\s\S]*cleanInterruptedImports\(\)/);
+  const channel = read('app/ios/Runner/ExternalFoldersChannel.swift');
+  assert.match(section(channel, 'case "copyIntoWorkspace":', 'case "remove":'), /acquireExternalCopyGate\(\)[\s\S]*defer \{ release\(\) \}[\s\S]*ExternalWorkspaceCopy\.publish/);
+});

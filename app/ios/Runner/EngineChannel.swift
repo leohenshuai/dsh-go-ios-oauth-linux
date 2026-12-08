@@ -562,6 +562,36 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
     }
   }
 
+  // A permit, not a thread-owned lock: reset/install release it on their I/O workers.
+  private static let workspaceMutation = DispatchSemaphore(value: 1)
+
+  private static func acquireWorkspaceMutation() throws -> () -> Void {
+    guard workspaceMutation.wait(timeout: .now()) == .success else {
+      throw EngineFailure("workspace_busy", "工作区正在执行复制、安装、启动或重置。")
+    }
+    return { _ = workspaceMutation.signal() }
+  }
+
+  static func acquireExternalCopyGate() throws -> () -> Void {
+    let releaseWorkspace = try acquireWorkspaceMutation()
+    do {
+      let support = try FileManager.default.url(for: .applicationSupportDirectory,
+        in: .userDomainMask, appropriateFor: nil, create: false)
+      let resetRecord = support.appendingPathComponent("dsh-runtime-reset.json")
+      guard !FileManager.default.fileExists(atPath: resetRecord.path) else {
+        throw EngineFailure("reset_pending", "工作区有未完成的重置，请先重新安装本机引擎。")
+      }
+      let releaseNative = try acquireExternalFolderGate()
+      return {
+        releaseNative()
+        releaseWorkspace()
+      }
+    } catch {
+      releaseWorkspace()
+      throw error
+    }
+  }
+
   private static let notice = "前后台状态尚未同步，本机任务可能仍在暂停或运行；正在重试。"
 
   private let methods: FlutterMethodChannel
@@ -1031,6 +1061,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
     }
     if archive == nil { readInstallation() }
     guard let archive else { throw EngineFailure("ios_payload_missing", setupError ?? "App 里没有运行时载荷。") }
+    let releaseWorkspace = try Self.acquireWorkspaceMutation()
     pending = "install"
     lastError = nil
     installed = nil
@@ -1054,6 +1085,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       } catch {
         failure = error
       }
+      releaseWorkspace()
       queue.async { [self] in
         pending = nil
         if let failure {
@@ -1083,31 +1115,37 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
   /// keep. The app stays usable with remote hosts until the next install.
   private func reset(keep: [String], done: @escaping () -> Void, failed: @escaping (Error) -> Void) throws {
     guard pending == nil else { throw EngineFailure("reset_busy", "运行时正在安装或启动。") }
+    let releaseWorkspace = try Self.acquireWorkspaceMutation()
     pending = "reset"
     lastError = nil
     stop()
     let kept = Set(keep.flatMap { EngineChannel.keepable[$0] ?? [] })
-    wipeOnceStopped(keeping: kept, deadline: .now() + 15, done: done, failed: failed)
+    wipeOnceStopped(keeping: kept, deadline: .now() + 15, releaseWorkspace: releaseWorkspace,
+      done: done, failed: failed)
   }
 
   private func wipeOnceStopped(
-    keeping kept: Set<String>, deadline: DispatchTime, done: @escaping () -> Void, failed: @escaping (Error) -> Void
+    keeping kept: Set<String>, deadline: DispatchTime, releaseWorkspace: @escaping () -> Void,
+    done: @escaping () -> Void, failed: @escaping (Error) -> Void
   ) {
     let phase = native?.currentState()["phase"] as? String ?? "idle"
     if ["starting", "running", "stopping"].contains(phase) {
       guard DispatchTime.now() < deadline else {
+        releaseWorkspace()
         pending = nil
         emitStatus()
         return failed(EngineFailure("reset_busy", "本机引擎还没有停下，请稍后再试。"))
       }
       queue.asyncAfter(deadline: .now() + 0.1) { [self] in
-        wipeOnceStopped(keeping: kept, deadline: deadline, done: done, failed: failed)
+        wipeOnceStopped(keeping: kept, deadline: deadline, releaseWorkspace: releaseWorkspace,
+          done: done, failed: failed)
       }
       return
     }
     // Deleting 14,000 files takes a while and the status must keep answering meanwhile.
     skills.afterWrites { [self] in
       let outcome = Result { try wipe(keeping: kept) }
+      releaseWorkspace()
       queue.async { [self] in
         pending = nil
         installed = resetting ? nil : try? installer.installed()
@@ -1190,11 +1228,13 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
   }
 
   private func begin(_ environment: [String: String], visualReplies: Bool) throws {
+    let releaseWorkspace = try Self.acquireWorkspaceMutation()
     var pendingGuestTemporary: GuestStartupTemporary?
     pending = "start"
     lastError = nil
     emitStatus()
     defer {
+      releaseWorkspace()
       pending = nil
       collect()
       emitStatus()
@@ -1205,6 +1245,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       for directory in [dshHome, agentsHome, outputs, cache] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       }
+      try ExternalWorkspaceCopy.cleanInterruptedImports()
       try writeInstructions(visualReplies: visualReplies)
       if native == nil { native = try NativeEngine() }
       for (key, value) in environment where key.uppercased().range(of: "KEY|TOKEN|SECRET|PASSWORD", options: .regularExpression) != nil {

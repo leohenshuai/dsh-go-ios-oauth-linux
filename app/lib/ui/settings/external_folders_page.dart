@@ -199,25 +199,13 @@ class _ExternalFolderBrowserState extends State<_ExternalFolderBrowser> {
       _busy = true;
       _error = null;
     });
+    String? relativePath;
     try {
-      final relativePath = await _channel.invokeMethod<String>('copyIntoWorkspace', {
+      relativePath = await _channel.invokeMethod<String>('copyIntoWorkspace', {
         'id': widget.id,
         'components': [...widget.components, name],
       });
-      if (!mounted || relativePath == null) return;
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(dialogContext.l10n.externalFoldersCopied),
-          content: SelectableText(relativePath),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(MaterialLocalizations.of(dialogContext).closeButtonLabel),
-            ),
-          ],
-        ),
-      );
+      if (relativePath == null && mounted) setState(() => _error = 'unavailable');
     } on PlatformException catch (error) {
       if (mounted) setState(() => _error = error.code);
     } on MissingPluginException {
@@ -225,6 +213,21 @@ class _ExternalFolderBrowserState extends State<_ExternalFolderBrowser> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    final copiedPath = relativePath;
+    if (!mounted || copiedPath == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.l10n.externalFoldersCopied),
+        content: SelectableText(copiedPath),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(MaterialLocalizations.of(dialogContext).closeButtonLabel),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
