@@ -81,8 +81,13 @@ private final class NativeEngine {
     UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
   ) -> Int32
   private typealias GuestConfig = @convention(c) (Int32, UnsafePointer<CChar>) -> Int32
+  private typealias CommandEnvironmentReader = @convention(c) () -> UnsafeMutablePointer<CChar>?
+  private typealias SetCommandEnvironmentReader = @convention(c) (CommandEnvironmentReader) -> Void
   private let guestConfig: GuestConfig
   private typealias Stop = @convention(c) () -> Void
+  private typealias BeginExternalFolder = @convention(c) () -> Int32
+  private let beginExternalFolder: BeginExternalFolder
+  private let endExternalFolder: Stop
   private typealias ObserveLifecycle = @convention(c) (Int32, Int32) -> Void
   private typealias Text = @convention(c) () -> UnsafeMutablePointer<CChar>?
   private typealias Free = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
@@ -116,10 +121,19 @@ private final class NativeEngine {
     guestConfig = try symbol("dsh_host_guest_config", as: GuestConfig.self)
     start = try symbol("dsh_host_start", as: Start.self)
     stopEngine = try symbol("dsh_host_stop", as: Stop.self)
+    beginExternalFolder = try symbol("dsh_host_external_folder_begin", as: BeginExternalFolder.self)
+    endExternalFolder = try symbol("dsh_host_external_folder_end", as: Stop.self)
     observeLifecycle = try symbol("dsh_host_set_lifecycle", as: ObserveLifecycle.self)
     state = try symbol("dsh_host_state", as: Text.self)
     drain = try symbol("dsh_host_drain", as: Text.self)
     free = try symbol("dsh_host_free", as: Free.self)
+    let setCommandEnvironmentReader = try symbol("dsh_host_set_command_environment_reader", as: SetCommandEnvironmentReader.self)
+    setCommandEnvironmentReader {
+      guard let snapshot = try? CommandEnvironmentStore.shared.enabledSnapshot(),
+            let bytes = try? JSONSerialization.data(withJSONObject: snapshot),
+            let json = String(data: bytes, encoding: .utf8) else { return nil }
+      return strdup(json)  // Freed by DshNodeHost in the same native call.
+    }
   }
 
   func begin(runtime: String, guest: String, home: String, cache: String, linuxDirectory: String,
@@ -158,6 +172,13 @@ private final class NativeEngine {
     guard let json = String(data: bytes, encoding: .utf8), json.withCString({ guestConfig(hasGuestOwner ? 1 : 0, $0) }) == 0 else {
       throw EngineFailure("ios_guest_config", "Linux 环境启动快照不可用。")
     }
+  }
+
+  func acquireExternalFolderGate() throws -> () -> Void {
+    guard beginExternalFolder() == 0 else {
+      throw EngineFailure("engine_busy", "Stop the local engine before accessing an external folder.")
+    }
+    return { [endExternalFolder] in endExternalFolder() }
   }
 
   func stop() { stopEngine() }
@@ -514,6 +535,31 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       && Bundle.main.privateFrameworksPath.map {
         FileManager.default.fileExists(atPath: $0 + "/DshNodeHost.framework/DshNodeHost")
       } == true
+  }
+
+  /// The picker bridge calls this on its worker, before starting a security scope.
+  /// No DSH engine or guest kernel work can run until the returned closure is called.
+  static func acquireExternalFolderGate() throws -> () -> Void {
+    let releaseEngine: () -> Void
+    if isBundled {
+      releaseEngine = try NativeEngine().acquireExternalFolderGate()
+    } else {
+      releaseEngine = {}
+    }
+    guard let frameworks = Bundle.main.privateFrameworksPath,
+          FileManager.default.fileExists(atPath: frameworks + "/DshGuest.framework/DshGuest") else {
+      return releaseEngine
+    }
+    do {
+      let guest = try NativeGuestKernelAccess.shared.reserveRootfsMutation()
+      return {
+        guest.release()
+        releaseEngine()
+      }
+    } catch {
+      releaseEngine()
+      throw error
+    }
   }
 
   private static let notice = "前后台状态尚未同步，本机任务可能仍在暂停或运行；正在重试。"

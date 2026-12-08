@@ -268,6 +268,10 @@ def specialize(expanded, out, composer):
         for anchor in anchors:
             if data.count(anchor.encode()) != 1:
                 raise ValueError('iOS guest cleanup owner API differs from pinned source: ' + name)
+    base_ios = {
+        name: guest.specialize(name, diagnostics.get(name, (expanded / 'files' / name).read_bytes()), base_only=True)
+        for name in guest.BASE_EDITS
+    }
     guest_overrides = {}
     guest_mapping = {}
     for name in guest.EDITS:
@@ -330,7 +334,7 @@ def specialize(expanded, out, composer):
             (tree / 'files' / name).write_bytes(data)
         manifest['files'].sort(key=lambda item: item['path'])
         for name, data in ((HELPER, changed), (PROVENANCE, composer.json_bytes(provenance)), (ATTACHMENTS, attachments),
-                           (PRELOAD, preload), *diagnostics.items(), (oauth.ADAPTER, oauth_adapter)):
+                           (PRELOAD, preload), *({**diagnostics, **base_ios}).items(), (oauth.ADAPTER, oauth_adapter)):
             (tree / 'files' / name).write_bytes(data)
             entries[name]['sha256'] = composer.digest(data)
             entries[name]['size'] = len(data)

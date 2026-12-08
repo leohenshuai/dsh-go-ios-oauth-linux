@@ -12,6 +12,7 @@
 #include "host_core.h"
 #include "relocation_origin.h"
 #include "guest_config_binding.h"
+#include "command_environment_binding.h"
 
 extern "C" int dsh_node_start(int argc, char** argv);
 extern "C" int dsh_node_stop();
@@ -19,6 +20,7 @@ extern "C" int dsh_node_stop();
 namespace {
 std::mutex host_mutex;
 std::unique_ptr<dsh::Host> host;
+bool external_folder_scope = false;
 uint64_t lifecycle_owner = 0;
 bool app_foreground = false;
 bool app_continued = false;
@@ -69,6 +71,33 @@ int dsh_host_lifecycle_snapshot_v1(DshHostLifecycleSnapshotV1* output, uint32_t 
   return host ? host->Lifecycle().Snapshot(output, size) : -1;
 }
 
+// Only the native App registers the stateless Keychain reader.
+extern "C" __attribute__((visibility("default")))
+void dsh_host_set_command_environment_reader(dsh_ios::command_environment::Reader callback) {
+  dsh_ios::command_environment::reader.store(callback, std::memory_order_release);
+}
+
+// The iOS picker/registry may briefly activate a process-wide security scope.
+// Exclude new starts atomically and join any terminal generation first.
+extern "C" __attribute__((visibility("default")))
+int dsh_host_external_folder_begin() {
+  std::lock_guard<std::mutex> lock(host_mutex);
+  if (external_folder_scope) return 1;
+  if (host) {
+    // State joins terminal generations, without discarding pending events.
+    const auto phase = host->State().phase;
+    if (phase != "exited" && phase != "error") return 1;
+  }
+  external_folder_scope = true;
+  return 0;
+}
+
+extern "C" __attribute__((visibility("default")))
+void dsh_host_external_folder_end() {
+  std::lock_guard<std::mutex> lock(host_mutex);
+  external_folder_scope = false;
+}
+
 // Called only by the App before engine start; no JS or environment setter exists.
 extern "C" __attribute__((visibility("default")))
 int dsh_host_guest_config(int enabled, const char* json) {
@@ -103,6 +132,7 @@ int dsh_host_start(const char* runtime_root, const char* guest_root, const char*
   options.env["PATH"] = "/usr/bin:/bin";
   std::lock_guard<std::mutex> lock(host_mutex);
   try {
+    if (external_folder_scope) throw dsh::HostError("ERR_IOS_HOST_EXTERNAL_FOLDER_BUSY", "Wait for the external folder operation to finish");
     // A Host is good for one engine thread, so a new run gets a new one. Its destructor
     // waits for the old thread, and only an already finished run gets here.
     if (host) {

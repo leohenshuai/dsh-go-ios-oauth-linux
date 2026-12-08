@@ -11,6 +11,46 @@ import UserNotifications
 // this platform": `dsh/runtime` (no local engine), `dsh/update`, `dsh/phone`,
 // `dsh/pet_overlay` and the rest stay that way until there is something to say.
 
+// The App settings may reveal one value on demand; no bulk secret getter is
+// exposed over Flutter or the engine's tool/RPC channels.
+private final class CommandEnvironmentChannel {
+  private let channel: FlutterMethodChannel
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "dsh/command-environment", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      let store = CommandEnvironmentStore.shared
+      let args = call.arguments as? [String: Any]
+      let name = args?["name"] as? String
+      let invalid = FlutterError(code: "invalid_arguments", message: nil, details: nil)
+      do {
+        switch call.method {
+        case "list":
+          result(try store.list().map { ["name": $0.name, "enabled": $0.enabled] as [String: Any] })
+        case "reveal":
+          guard let name else { result(invalid); return }
+          result(try store.reveal(name: name))
+        case "save":
+          guard let name, let enabled = args?["enabled"] as? Bool else { result(invalid); return }
+          let value = args?["value"] as? String
+          guard args?["value"] == nil || value != nil else { result(invalid); return }
+          try store.save(name: name, value: value, enabled: enabled)
+          result(nil)
+        case "delete":
+          guard let name else { result(invalid); return }
+          try store.delete(name: name)
+          result(nil)
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      } catch {
+        // Never echo the Keychain payload, command data, or Foundation errors.
+        result(FlutterError(code: "environment_operation_failed", message: nil, details: nil))
+      }
+    }
+  }
+}
+
 final class DshPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
   private static var instance: DshPlugin?
 
@@ -51,6 +91,12 @@ final class DshPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
       StartupChannel(messenger: messenger),
       LaunchClipChannel(messenger: messenger, textures: registrar.textures()),
       NativeFilesChannel(messenger: messenger),
+      CommandEnvironmentChannel(messenger: messenger),
+      MainActor.assumeIsolated { () -> AnyObject in
+        guard let bookmarks = try? ExternalFolderBookmarks() else { return NSObject() }
+        return ExternalFoldersChannel(messenger: messenger, bookmarks: bookmarks,
+          acquireGate: EngineChannel.acquireExternalFolderGate)
+      },
       NativeMediaChannel(messenger: messenger),
       IslandsChannel(registrar: registrar),
       // In a build without the engine, the runtime controller subscribes before it learns

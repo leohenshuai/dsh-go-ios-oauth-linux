@@ -10,10 +10,10 @@ if (!generated) throw new Error('Generate fixtures with node-file-policy-generat
 const root = fs.realpathSync(resolve(generated));
 const workspace = join(root, 'fixture/workspace'), temporary = join(root, 'fixture/temporary');
 const external = join(root, 'fixture/external/attachment.txt');
-const pathsModule = pathToFileURL(join(root, 'runtime/ohos/process/node-worker-paths.mjs')).href;
 const workerEntry = new URL('../../../runtime/tests/fixtures/ios-node-file-worker.mjs', import.meta.url);
 
-async function run(t, mode, source) {
+async function run(t, mode, source, variant = 'base') {
+  const pathsModule = pathToFileURL(join(root, variant, 'runtime/ohos/process/node-worker-paths.mjs')).href;
   const worker = new Worker(workerEntry, { workerData: {
     pathsModule, config: { roots: [workspace, temporary], workspaceRoots: [workspace], cwd: workspace,
       readOnly: mode === 'read-only', ...(mode === undefined ? {} : { filePolicy: { mode } }) },
@@ -132,12 +132,26 @@ test('symlink targets never widen workspace-write effects', async t => {
     assert.throws(()=>fs.cpSync('input.txt','escape/attachment.txt'),{code:'EACCES'});console.log('POLICY_OK');`);
 });
 
-test('generated direct and shell Node routes carry only the trusted per-call policy', () => {
-  for (const name of ['runtime.mjs','worker.mjs','node-command.mjs','node-script.mjs']) {
-    const text=fs.readFileSync(join(root,'runtime/ohos/process',name),'utf8');
-    assert.match(text, /filePolicy/);
-  }
-  const runtime=fs.readFileSync(join(root,'runtime/ohos/process/runtime.mjs'),'utf8');
-  assert.match(runtime,/filePolicy: policy/);
-  assert.match(runtime,/policy = prepared.policy/);
-});
+for (const variant of ['base', 'guest']) {
+  test(`${variant}: approved Node can read an external gzip archive without changing it`, async t => {
+    await run(t, 'workspace-write', `
+      import { gunzipSync } from 'node:zlib';
+      const path=external.replace(/\\.txt$/, '.tar.gz');
+      const bytes=gunzipSync(fs.readFileSync(path));
+      assert.equal(bytes.subarray(0,9).toString(),'hello.txt');
+      assert.equal(bytes.subarray(512,523).toString(),'USER_UPLOAD');
+      assert.throws(()=>fs.openSync(path,'r+'),{code:'EACCES'});
+      console.log('POLICY_OK');`, variant);
+  });
+
+  test(`${variant}: generated Node routes carry only the trusted per-call policy`, () => {
+    const processDir = join(root, variant, 'runtime/ohos/process');
+    for (const name of ['runtime.mjs','worker.mjs','node-command.mjs','node-script.mjs']) {
+      assert.match(fs.readFileSync(join(processDir, name), 'utf8'), /filePolicy/);
+    }
+    const runtime = fs.readFileSync(join(processDir, 'runtime.mjs'), 'utf8');
+    assert.match(runtime, /filePolicy: policy/);
+    assert.match(runtime, /policy = prepared.policy/);
+    assert.match(runtime, /\['read-only', 'workspace-write', 'danger-full-access'\]\.includes\(policy\.mode\)/);
+  });
+}

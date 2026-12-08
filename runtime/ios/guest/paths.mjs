@@ -73,8 +73,10 @@ export class GuestPaths {
   }
 }
 
-export function guestEnvironment(input = {}, cwd) {
-  const env = { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/tmp', TMPDIR: '/tmp', LANG: 'C.UTF-8', PWD: cwd,
+export function guestEnvironment(input = {}, cwd, commandVariables = {}) {
+  // Only native, per-call command variables cross this boundary. General engine
+  // environment still passes through the fixed presentation/locale allowlist.
+  const env = { ...commandVariables, PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/tmp', TMPDIR: '/tmp', LANG: 'C.UTF-8', PWD: cwd,
     // Guest V8 cannot reserve its JIT CodeRange reliably. Keep its worker pool
     // small, without imposing a heap cap or inheriting host Node options.
     // A guest shell can explicitly override NODE_OPTIONS for a specific command.

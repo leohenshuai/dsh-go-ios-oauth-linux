@@ -54,7 +54,9 @@ import '../update/update_tiles.dart' show UpdateBadge;
 import 'about_page.dart';
 import 'appearance/appearance_page.dart';
 import 'background_guide_page.dart';
+import 'command_environment_page.dart';
 import 'diagnostics_page.dart';
+import 'external_folders_page.dart';
 import 'interface_page.dart';
 import 'language_tile.dart';
 import 'linux_environment_page.dart';
@@ -272,6 +274,12 @@ class SettingsScreen extends ConsumerWidget {
               spot: SettingsIndex.entry(SettingsPageId.systemAccess),
               onTap: () => _push(context, const SystemAccessPage()),
             ),
+            if (ios)
+              ListTile(
+                leading: const Icon(Icons.folder_outlined),
+                title: Text(l10n.externalFoldersTitle),
+                onTap: () => _push(context, const ExternalFoldersPage()),
+              ),
             SettingsTile(
               icon: AppIcons.privacy,
               tint: SettingsHues.general,
@@ -304,6 +312,12 @@ class SettingsScreen extends ConsumerWidget {
               value: Text(hostName),
               onTap: () => _push(context, const EngineSettingsHubPage()),
             ),
+            if (ios)
+              ListTile(
+                leading: const Icon(Icons.terminal),
+                title: Text(l10n.iosCommandEnvTitle),
+                onTap: () => _push(context, const CommandEnvironmentPage()),
+              ),
           ],
         ),
         SettingsSection(

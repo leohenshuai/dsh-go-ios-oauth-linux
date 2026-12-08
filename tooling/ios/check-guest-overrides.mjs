@@ -17,6 +17,17 @@ for (const [source, target] of Object.entries(mapping)) {
   assert(statSync(join(prefix, source)).isFile(), 'Missing original module: ' + source);
   assert(statSync(join(prefix, target)).isFile(), 'Missing generated override: ' + target);
 }
+// Check the packed ordinary iOS modules before installing any guest hooks.
+const packaged = name => readFileSync(join(prefix, name), 'utf8');
+for (const name of ['runtime.mjs', 'worker.mjs', 'node-command.mjs', 'node-script.mjs']) {
+  assert.match(packaged('runtime/ohos/process/' + name), /filePolicy/,
+    `Missing trusted Node policy propagation without the guest: ${name}`);
+}
+assert.match(packaged('runtime/ohos/process/node-worker-paths.mjs'), /createNodeFilePolicy/);
+const executor = packaged('node_modules/@deepseek-ai/dsh-bash-sandbox/lib/index.js');
+assert.doesNotMatch(executor, /mode === "danger-full-access"[^\n]*super\.execute\(spec\)/,
+  'iOS full-access shell bypasses the trusted one-use ticket without the guest');
+assert.match(executor, /await this\.confine\(spec\.command,/);
 // Execute the same first import used by the installed guest preload. Retain
 // the loader's fixed whitelist checks; never derive approval from the manifest.
 await import(pathToFileURL(join(guest, 'overrides.mjs')).href);

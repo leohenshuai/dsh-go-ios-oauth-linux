@@ -214,6 +214,21 @@ jobs:
           node tooling/ios/guest-tests/toolchain.mjs
           node --test tooling/ios/guest-tests/root-grants.test.mjs
           node --test runtime/tests/file-upload-streaming.test.mjs runtime/tests/piai-speed-tier-policy-source.test.mjs
+      - name: Test iOS external folder path containment
+        run: |
+          set -euo pipefail
+          xcrun swiftc app/ios/Runner/ExternalFolderContents.swift \
+            tooling/ios/tests/ExternalFolderContentsTests.swift \
+            -o "$RUNNER_TEMP/external-folder-tests"
+          "$RUNNER_TEMP/external-folder-tests"
+      - name: Test iOS command environment isolation
+        run: |
+          set -euo pipefail
+          node --test tooling/ios/tests/command-environment.test.mjs
+          xcrun swiftc app/ios/Runner/CommandEnvironmentStore.swift \
+            tooling/ios/tests/CommandEnvironmentStoreTests.swift \
+            -o "$RUNNER_TEMP/command-env-tests"
+          "$RUNNER_TEMP/command-env-tests"
       - name: Test iOS Node file policy and GPT-6.2 backport
         run: |
           set -euo pipefail

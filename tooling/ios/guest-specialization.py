@@ -102,9 +102,7 @@ EDITS = {'runtime/ohos/process/index.mjs': (('  get temporaryRoot() { return thi
                                       'const filesystem = executionFilesystem(roots, policy, '
                                       'workerData.iosGuestTemporaryRoot ? [{ mountPoint: "/tmp", root: '
                                       'workerData.iosGuestTemporaryRoot }] : []);')),
- 'runtime/ohos/process/runtime.mjs': (('    if (policy.mode !== \'read-only\' && policy.mode !== \'workspace-write\') throw new Error(\'非法的受限运行模式\');',
-                                        '    if (policy.mode !== \'read-only\' && policy.mode !== \'workspace-write\' && !(policy.mode === \'danger-full-access\' && this.#guest)) throw new Error(\'非法的受限运行模式\');'),
-                                       ('  #createOwnedGitServer;',
+ 'runtime/ohos/process/runtime.mjs': (('  #createOwnedGitServer;',
                                        '  #createOwnedGitServer;\n'
                                        '  #guest;\n'
                                        '  #guestOutput;\n'
@@ -188,8 +186,8 @@ EDITS = {'runtime/ohos/process/index.mjs': (('  get temporaryRoot() { return thi
                                        'this.temporaryRoot]);',
                                        ': distinctRoots([policy?.workspaceRoot ?? cwd, '
                                        'this.#guestTemporaryRoot ?? this.temporaryRoot]);'),
-                                      ('...spec.env, TMPDIR: this.temporaryRoot',
-                                       '...spec.env, TMPDIR: this.#guestTemporaryRoot ? "/tmp" : this.temporaryRoot'),
+                                      ('...commandVariables, TMPDIR: this.temporaryRoot',
+                                       '...commandVariables, TMPDIR: this.#guestTemporaryRoot ? "/tmp" : this.temporaryRoot'),
                                       ('      const owner = this.#temporaryOwner;',
                                        '      await this.#guestOwner?.dispose();\n'
                                        '      const owner = this.#temporaryOwner;')),
@@ -202,9 +200,6 @@ EDITS = {'runtime/ohos/process/index.mjs': (('  get temporaryRoot() { return thi
                                              "    iosGuest: ctx.get('subprocess')?.guestMetadata ?? "
                                              'guestMetadataView(undefined, false),\n'
                                              '    v: 1, bootId, platform:')),
- 'node_modules/@deepseek-ai/dsh-bash-sandbox/lib/index.js': (('\t\tif (mode === "danger-full-access") return SandboxBashExecutor.decorateResult',
-                                                                '\t\t// iOS Linux still needs a one-use workspace ticket in full-access mode.\n'
-                                                                '\t\tif (mode === "danger-full-access" && this.ctx.subprocess.guestMetadata == null) return SandboxBashExecutor.decorateResult'),),
  'node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js': (('function bashDescription(ctx) {',
                                                             'function bashDescription(ctx) {\n\tconst guestMetadata = ctx.get("subprocess")?.guestMetadata;'),
                                                            ('import z from "@deepseek-ai/schemastery";',
@@ -235,31 +230,43 @@ EDITS['runtime/ohos/process/runtime.mjs'] += (
     ('{ argv: [...argv], policy: { ...policy, workspaceRoot }, grant, signal, cancel }', '{ argv: [...argv], policy: { ...policy, workspaceRoot }, grant, rootGrant, signal, cancel }'),
     ('    let policy, grant;', '    let policy, grant;\n    let rootPermission;'),
     ('      policy = prepared.policy;', '      policy = prepared.policy;\n      rootPermission = this.#guestOwner?.activateRootGrant(prepared.rootGrant, argv, policy, realpathSync(resolve(spec.cwd)), spec.signal);'),
-    ('state.guestContext = { argv: [name, ...argv.slice(1)], cwd, policy, env,', 'state.guestContext = { argv: [name, ...argv.slice(1)], cwd, policy, rootPermission, env,'),
+    ('state.guestContext = { argv: [name, ...argv.slice(1)], cwd, policy, env,', 'state.guestContext = { argv: [name, ...argv.slice(1)], cwd, policy, rootPermission, env, commandVariables,'),
 )
-# Node must receive the same one-use policy as the shell, without treating
-# workspace-write as a read allow-list. Keep HarmonyOS/default bytes unchanged.
-FILES += ('runtime/ios/process/node-file-policy.mjs',)
-EDITS['runtime/ohos/process/runtime.mjs'] += (
+# Native iOS Node obeys trusted per-call policy even without the optional guest.
+# Raw invocations without tickets remain workspace-scoped in both variants.
+FILES += ('runtime/ios/process/node-file-policy.mjs', 'runtime/ios/process/command-environment.mjs')
+BASE_EDITS = {}
+BASE_EDITS['node_modules/@deepseek-ai/dsh-bash-sandbox/lib/index.js'] = (
+    ('\t\tif (mode === "danger-full-access") return SandboxBashExecutor.decorateResult(await super.execute(spec), (result) => ({\n'
+     '\t\t\t...result,\n\t\t\tsandbox: {\n\t\t\t\tmode,\n\t\t\t\tdenied: false\n\t\t\t}\n\t\t}));\n',
+     '\t\t// iOS needs the trusted per-call ticket even in danger-full-access.\n'),
+)
+BASE_EDITS['runtime/ohos/process/runtime.mjs'] = (
+    ("import { randomUUID } from 'node:crypto';",
+     "import { randomUUID } from 'node:crypto';\nimport { commandEnvironmentFor } from '../../ios/process/command-environment.mjs';"),
+    ('const env = { ...scrubbedParentEnv(), ...spec.env, TMPDIR:',
+     'const commandVariables = commandEnvironmentFor(policy, name);\n           const env = { ...scrubbedParentEnv(), ...spec.env, ...commandVariables, TMPDIR:'),
+    ("    if (policy.mode !== 'read-only' && policy.mode !== 'workspace-write') throw new Error('非法的受限运行模式');",
+     "    if (!['read-only', 'workspace-write', 'danger-full-access'].includes(policy.mode)) throw new Error('非法的受限运行模式');"),
     ('workspaceRoots: [policy?.workspaceRoot ?? cwd], readOnly: policy?.mode === \'read-only\', env: workerEnv,',
      'workspaceRoots: [policy?.workspaceRoot ?? cwd], readOnly: policy?.mode === \'read-only\', filePolicy: policy, env: workerEnv,'),
 )
-EDITS['runtime/ohos/process/worker.mjs'] += (
+BASE_EDITS['runtime/ohos/process/worker.mjs'] = (
     ('readOnly: policy?.mode === \'read-only\' }))]',
      'readOnly: policy?.mode === \'read-only\', filePolicy: policy }))]'),
 )
-EDITS['runtime/ohos/process/node-command.mjs'] = (
+BASE_EDITS['runtime/ohos/process/node-command.mjs'] = (
     ('nodeCommand({ roots, workspaceRoots, readOnly })',
      'nodeCommand({ roots, workspaceRoots, readOnly, filePolicy })'),
     ('args, cwd: ctx.cwd, roots, workspaceRoots, readOnly,',
      'args, cwd: ctx.cwd, roots, workspaceRoots, readOnly, filePolicy,'),
 )
-EDITS['runtime/ohos/process/node-script.mjs'] = (
+BASE_EDITS['runtime/ohos/process/node-script.mjs'] = (
     ('workspaceRoots, readOnly = false, env,', 'workspaceRoots, readOnly = false, filePolicy, env,'),
     ('workspaceRoots: canonicalWorkspaces, readOnly, stdin:',
      'workspaceRoots: canonicalWorkspaces, readOnly, filePolicy, stdin:'),
 )
-EDITS['runtime/ohos/process/node-worker-paths.mjs'] = (
+BASE_EDITS['runtime/ohos/process/node-worker-paths.mjs'] = (
     ("import fs from 'node:fs';", "import fs from 'node:fs';\nimport { createNodeFilePolicy, createNodeFileHandleGuard } from '../../ios/process/node-file-policy.mjs';"),
     ('const owned = { fd, handle };', 'const owned = { fd, handle, writable };'),
     ('const rememberDescriptor = (fd, handle) => {', 'const rememberDescriptor = (fd, handle, writable = false) => {'),
@@ -317,6 +324,9 @@ EDITS['runtime/ohos/process/node-worker-paths.mjs'] = (
     ('if (readOnly && write) throw denied();', 'if (write && (readOnly || !owned.writable)) throw denied();'),
     ('[rebase(path)]', '[rebase(path, { write: true })]'),
 )
+for name, changes in BASE_EDITS.items():
+    EDITS[name] = changes + EDITS.get(name, ())
+
 INPUT_GUARDS = {'runtime/ohos/lifecycle/budget.mjs': ('export class ActiveBudgetClock {', '  constructor(bootId, onPendingChange = () => {}) {'),
  'runtime/ohos/lifecycle/coordinator.mjs': ("import { ActiveBudgetClock } from './budget.mjs';",
                                             '    this.bootId = bootId;\n'
@@ -337,9 +347,9 @@ def validate_override_manifest(loader, mapping):
         raise ValueError('iOS override manifest differs from the fixed loader whitelist')
 
 
-def specialize(name, original):
+def specialize(name, original, *, base_only=False):
     data = original
-    for before, after in EDITS[name]:
+    for before, after in (BASE_EDITS if base_only else EDITS)[name]:
         before, after = before.encode(), after.encode()
         if data.count(before) != 1:
             raise ValueError('iOS guest input differs from verified shared source: ' + name)

@@ -23,6 +23,7 @@
 #include "phone_binding.h"
 #include "activity_clock_binding.h"
 #include "guest_config_binding.h"
+#include "command_environment_binding.h"
 
 extern "C" int dsh_host_lifecycle_snapshot_v1(DshHostLifecycleSnapshotV1*, uint32_t) noexcept;
 
@@ -132,6 +133,7 @@ int RunEnvironment(const std::vector<std::string>& args, const std::vector<std::
   bool has_explicit_exit = false;
   int result = 1;
   HeapLimitState heap_limit{env};
+  dsh_ios::command_environment::EngineThread command_environment_thread;
   {
     v8::Locker locker(isolate);
     v8::Isolate::Scope isolate_scope(isolate);
@@ -192,6 +194,7 @@ void* RunOnEngineThread(void* raw) {
   if (!initialization) {
     dsh_ios::RegisterActivityClockBinding();
     dsh_ios::guest_config::Register();
+    dsh_ios::command_environment::Register();
     RegisterPhoneBinding();
     RegisterImageBinding();
     // Process options stay fixed, including the original default --import.
