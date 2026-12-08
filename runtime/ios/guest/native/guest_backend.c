@@ -256,8 +256,15 @@ static int external_alias_equal(const char *a, const char *b) {
     if (ascii_lower(*a) != ascii_lower(*b)) return 0;
   return *a == *b;
 }
+static void release_external_scope(void) {
+  dsh_guest_external_release release = external_job.release;
+  void *lease = external_job.lease;
+  external_job.release = NULL;
+  external_job.lease = NULL;
+  if (release) release(lease);
+}
 static void release_external_job(void) {
-  if (external_job.release) external_job.release(external_job.lease);
+  release_external_scope();
   memset(&external_job, 0, sizeof external_job);
 }
 static int acquire_external_job(dsh_root **roots, dsh_root *workspace,
@@ -608,7 +615,13 @@ int dsh_guest_wait(uint64_t id, unsigned timeout_ms, struct dsh_guest_result *re
   pthread_mutex_lock(&gate);
   result->abandoned = dsh_job_bridge_abandoned(job);
   if (!e) e = dsh_job_bridge_destroy(job);
-  if (!e) { bridge = NULL; e = unmount_job(); }
+  if (!e) {
+    bridge = NULL;
+    e = unmount_job();
+    // Joined workers and zero external mounts mean no guest reference can
+    // still use the picker scope, even if unrelated cleanup fails below.
+    if (!external_job.mounted) release_external_scope();
+  }
   // Only a fully reaped/settled job may restore maintenance/write admission.
   // Any quarantine retains its last policy; no new job can enter that kernel.
   if (!e) e = root_readonly(0);

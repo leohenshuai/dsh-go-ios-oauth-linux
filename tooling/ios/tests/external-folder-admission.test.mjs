@@ -63,5 +63,18 @@ test('Linux mounts borrow directory descriptors and cannot override per-job read
   const wait = section(guest, 'int dsh_guest_wait(', 'enum dsh_guest_state dsh_guest_status(');
   assert.match(guest, /dsh_root_new_workspace\(entries\[i\]\.fd, workspace_readonly \|\| !entries\[i\]\.writable\)/);
   assert.match(start, /dsh_bound_mount\(external_job\.points\[i\], external_roots\[i\]/);
-  assert.match(wait, /unmount_job\(\)[\s\S]*release_external_job\(\)/);
+  assert.match(wait, /if \(!e\) e = dsh_job_bridge_destroy\(job\);\s*if \(!e\) \{\s*bridge = NULL;\s*e = unmount_job\(\);[\s\S]*?if \(!external_job\.mounted\) release_external_scope\(\);\s*\}/);
+  assert(wait.indexOf('release_external_scope();') < wait.indexOf('root_readonly(0)'));
+  const release = section(guest, 'static void release_external_scope(void)', 'static int acquire_external_job(');
+  assert.match(release, /external_job\.release = NULL;\s*external_job\.lease = NULL;\s*if \(release\) release\(lease\);/);
+});
+
+test('mountpoint recovery does not delete directories inherited from an earlier run', () => {
+  const prepare = section(guest, 'static int prepare_external_points(void)', 'static int remove_external_points(void)');
+  const remove = section(guest, 'static int remove_external_points(void)', 'static int unmount_job(void)');
+  const empty = section(guest, 'static int external_empty_dir(', 'static int external_check_dir(');
+  assert.match(prepare, /if \(created\) external_job\.owned_points \|=/);
+  assert.match(prepare, /else e = external_empty_dir\(external_job\.points\[i\]\)/);
+  assert.match(empty, /O_NOFOLLOW_[\s\S]*n > 0 \? EEXIST/);
+  assert.match(remove, /if \(!\(external_job\.owned_points & \(1u << i\)\)\) continue;[\s\S]*generic_rmdirat/);
 });
