@@ -15,9 +15,18 @@ class ExternalFoldersPage extends StatefulWidget {
   State<ExternalFoldersPage> createState() => _ExternalFoldersPageState();
 }
 
+typedef _ExternalFolder = ({
+  String id,
+  String name,
+  String? alias,
+  String? guestPath,
+  bool? writable,
+});
+
 class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
   static const _channel = MethodChannel('dsh/external-folders');
-  List<({String id, String name})> _folders = [];
+  static final _mountAlias = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$');
+  List<_ExternalFolder> _folders = [];
   bool _busy = true;
   String? _error;
 
@@ -48,10 +57,98 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
         );
       },
     );
-    if (mounted && accepted == true) await _update(method: 'remove', id: id);
+    if (mounted && accepted == true) {
+      await _update(method: 'remove', arguments: {'id': id});
+    }
   }
 
-  Future<void> _update({String? method, String? id}) async {
+  Future<void> _configureMount(_ExternalFolder folder) async {
+    var alias = folder.alias ?? '';
+    var writable = folder.writable ?? false;
+    final arguments = await showDialog<Map<String, Object>>(
+      context: context,
+      builder: (dialogContext) {
+        final l10n = dialogContext.l10n;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final normalized = alias.trim();
+            final validAlias = _mountAlias.hasMatch(normalized);
+            final duplicate = _folders.any(
+              (other) => other.id != folder.id &&
+                  other.alias?.toLowerCase() == normalized.toLowerCase(),
+            );
+            return AlertDialog(
+              scrollable: true,
+              title: Text(l10n.externalFoldersMountConfigure),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(folder.name, style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Text(l10n.externalFoldersMountScope),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    initialValue: folder.alias,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    onChanged: (value) => setDialogState(() => alias = value),
+                    decoration: InputDecoration(
+                      labelText: l10n.externalFoldersMountAlias,
+                      helperText: l10n.externalFoldersMountAliasRules,
+                      helperMaxLines: 3,
+                      errorText: duplicate ? l10n.externalFoldersMountAliasTaken : null,
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.externalFoldersMountAllowWrites),
+                    value: writable,
+                    onChanged: (value) => setDialogState(() => writable = value),
+                  ),
+                  Text(l10n.externalFoldersMountWriteback),
+                  if (folder.alias != null) ...[
+                    const SizedBox(height: 8),
+                    Text(l10n.externalFoldersMountDisableBody),
+                  ],
+                ],
+              ),
+              actions: [
+                if (folder.alias != null)
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, <String, Object>{
+                      'id': folder.id,
+                      'enabled': false,
+                    }),
+                    child: Text(l10n.externalFoldersMountDisable),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text(MaterialLocalizations.of(dialogContext).cancelButtonLabel),
+                ),
+                FilledButton(
+                  onPressed: validAlias && !duplicate
+                      ? () => Navigator.pop(dialogContext, <String, Object>{
+                          'id': folder.id,
+                          'enabled': true,
+                          'alias': normalized,
+                          'writable': writable,
+                        })
+                      : null,
+                  child: Text(l10n.externalFoldersMountSave),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (mounted && arguments != null) {
+      await _update(method: 'configureMount', arguments: arguments);
+    }
+  }
+
+  Future<void> _update({String? method, Map<String, Object>? arguments}) async {
     if (method != null && _busy) return;
     setState(() {
       _busy = true;
@@ -59,14 +156,25 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
     });
     try {
       if (method != null) {
-        await _channel.invokeMethod<void>(method, id == null ? null : {'id': id});
+        await _channel.invokeMethod<void>(method, arguments);
       }
       final rows = await _channel.invokeListMethod<Object?>('list') ?? [];
-      final folders = <({String id, String name})>[
-        for (final row in rows)
-          if (row case {'id': final String id, 'name': final String name})
-            (id: id, name: name),
-      ];
+      final folders = <_ExternalFolder>[];
+      for (final row in rows) {
+        if (row is! Map<Object?, Object?>) continue;
+        if (row case {'id': final String id, 'name': final String name}) {
+          final alias = row['alias'];
+          final guestPath = row['guestPath'];
+          final writable = row['writable'];
+          folders.add((
+            id: id,
+            name: name,
+            alias: alias is String ? alias : null,
+            guestPath: guestPath is String ? guestPath : null,
+            writable: writable is bool ? writable : null,
+          ));
+        }
+      }
       if (mounted) setState(() => _folders = folders);
     } on PlatformException catch (error) {
       if (mounted) setState(() => _error = error.code);
@@ -99,6 +207,9 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
             key: ValueKey(folder.id),
             leading: const Icon(AppIcons.files),
             title: Text(folder.name),
+            subtitle: folder.guestPath == null
+                ? null
+                : Text(l10n.externalFoldersMountPath(folder.guestPath!)),
             onTap: _busy
                 ? null
                 : () => Navigator.of(context).push<void>(
@@ -106,10 +217,20 @@ class _ExternalFoldersPageState extends State<ExternalFoldersPage> {
                       builder: (_) => _ExternalFolderBrowser(id: folder.id, title: folder.name),
                     ),
                   ),
-            trailing: IconButton(
-              tooltip: l10n.externalFoldersRemove,
-              onPressed: _busy ? null : () => _revoke(folder.id),
-              icon: const Icon(AppIcons.stopSharing),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: l10n.externalFoldersMountConfigure,
+                  onPressed: _busy ? null : () => _configureMount(folder),
+                  icon: const Icon(AppIcons.settings),
+                ),
+                IconButton(
+                  tooltip: l10n.externalFoldersRemove,
+                  onPressed: _busy ? null : () => _revoke(folder.id),
+                  icon: const Icon(AppIcons.stopSharing),
+                ),
+              ],
             ),
           ),
         ListTile(

@@ -46,6 +46,27 @@ void dsh_guest_end_install_change(void);
 // mounts host directories nor permits changes to the guest installation.
 int dsh_guest_begin_external_access(void);
 void dsh_guest_end_external_access(void);
+
+// Trusted native provider only; no guest request fields for external mounts.
+#define DSH_GUEST_EXTERNAL_MAX 10
+struct dsh_guest_external_entry {
+  int fd; // borrowed original directory FD, never a path or a JS value
+  const char *alias; // ASCII alphanumeric first, then alphanumeric or ._-, max 64 bytes
+  int writable; // 0 or 1; also subject to workspace_readonly
+};
+typedef void (*dsh_guest_external_release)(void *lease);
+typedef int (*dsh_guest_external_acquire)(void *context,
+    struct dsh_guest_external_entry *entries, size_t capacity, size_t *count,
+    void **lease, dsh_guest_external_release *release);
+// Acquire is synchronous during start. On positive errno it owns all cleanup;
+// on success it must return a non-null lease/release pair for a nonempty result.
+// Entry FDs and strings remain valid until release (backend duplicates FDs and
+// copies aliases). A settled task releases once; quarantine may retain the lease
+// until process exit. Both callbacks run under the native gate and may not
+// reenter this API or wait for work that can be waiting on the gate.
+// Register in COLD or settled READY without either access lease; NULL/NULL
+// unregisters. The provider context must remain valid until replaced/unregistered.
+int dsh_guest_set_external_provider(dsh_guest_external_acquire, void *context);
 // directory is the trusted dsh-guest installation base (parent of rootfs).
 // An interrupted task suspends new kernel entry with EOWNERDEAD. This includes
 // process termination/jetsam, not only a proved kernel crash. No task data is

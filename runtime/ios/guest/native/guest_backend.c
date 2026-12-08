@@ -2,6 +2,7 @@
 #include "guest_crash.h"
 #include "guest_dns.h"
 #include "bound_admission.h"
+#include "bound_file.h"
 #include "bound_ish_fs.h"
 #include "job_bridge.h"
 #include "job_stdio.h"
@@ -37,6 +38,20 @@ static struct dsh_path_span *protected;
 static size_t protected_count;
 static int workspace_mounted, temp_mounted, waiting, install_change;
 static int external_access; // Set by successful begin, cleared by its matching end; gate held.
+static dsh_guest_external_acquire external_acquire;
+static void *external_context;
+#define EXTERNAL_PARENT "/mnt/external"
+#define EXTERNAL_ALIAS_MAX 64
+// Populated by start under gate. Only settled cleanup clears it; quarantine
+// retains any lease still needed by the kernel's surviving mounts/resources.
+static struct {
+  size_t count, mounted;
+  unsigned owned_points;
+  int parent_created;
+  char points[DSH_GUEST_EXTERNAL_MAX][sizeof EXTERNAL_PARENT + 1 + EXTERNAL_ALIAS_MAX];
+  void *lease;
+  dsh_guest_external_release release;
+} external_job;
 
 static int host_error(int e) {
   switch (e) {
@@ -219,10 +234,142 @@ static char *pack(const char *const *values, size_t count, int env) {
   }
   return result;
 }
+static unsigned char ascii_lower(unsigned char ch) {
+  return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch;
+}
+static int ascii_alnum(unsigned char ch) {
+  ch = ascii_lower(ch);
+  return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+}
+static int external_alias_valid(const char *alias) {
+  if (!alias || !ascii_alnum(*alias)) return 0;
+  size_t n = strnlen(alias, EXTERNAL_ALIAS_MAX + 1);
+  if (n > EXTERNAL_ALIAS_MAX) return 0;
+  for (size_t i = 1; i < n; ++i) {
+    unsigned char ch = alias[i];
+    if (!ascii_alnum(ch) && ch != '-' && ch != '.' && ch != '_') return 0;
+  }
+  return 1;
+}
+static int external_alias_equal(const char *a, const char *b) {
+  for (; *a && *b; ++a, ++b)
+    if (ascii_lower(*a) != ascii_lower(*b)) return 0;
+  return *a == *b;
+}
+static void release_external_job(void) {
+  if (external_job.release) external_job.release(external_job.lease);
+  memset(&external_job, 0, sizeof external_job);
+}
+static int acquire_external_job(dsh_root **roots, dsh_root *workspace,
+                                dsh_root *temporary, int workspace_readonly) {
+  struct dsh_guest_external_entry entries[DSH_GUEST_EXTERNAL_MAX] = {0};
+  size_t count = 0;
+  void *lease = NULL;
+  dsh_guest_external_release release = NULL;
+  int e = external_acquire(external_context, entries, DSH_GUEST_EXTERNAL_MAX,
+                           &count, &lease, &release);
+  if (e) return e > 0 ? e : EIO;
+  external_job.lease = lease;
+  external_job.release = release;
+  if (count > DSH_GUEST_EXTERNAL_MAX) return E2BIG;
+  if ((lease != NULL) != (release != NULL) || (count && !release)) return EINVAL;
+  if (!count) { release_external_job(); return 0; }
+  struct stat identities[DSH_GUEST_EXTERNAL_MAX + 2];
+  if (dsh_root_lstat(workspace, "", 0, &identities[0]) < 0 ||
+      dsh_root_lstat(temporary, "", 0, &identities[1]) < 0) return errno;
+  for (size_t i = 0; i < count; ++i) {
+    const char *alias = entries[i].alias;
+    if (!external_alias_valid(alias) || (entries[i].writable != 0 && entries[i].writable != 1))
+      return EINVAL;
+    for (size_t j = 0; j < i; ++j)
+      if (external_alias_equal(alias, entries[j].alias)) return EEXIST;
+    memcpy(external_job.points[i], EXTERNAL_PARENT "/", sizeof EXTERNAL_PARENT);
+    strcpy(external_job.points[i] + sizeof EXTERNAL_PARENT, alias);
+    roots[i] = dsh_root_new_workspace(entries[i].fd, workspace_readonly || !entries[i].writable);
+    if (!roots[i]) return errno;
+    struct stat *identity = &identities[i + 2];
+    if (dsh_root_lstat(roots[i], "", 0, identity) < 0) return errno;
+    // An exact alternate name for a capability could bypass its policy.
+    for (size_t j = 0; j < i + 2; ++j)
+      if (identity->st_dev == identities[j].st_dev && identity->st_ino == identities[j].st_ino)
+        return EPERM;
+  }
+  external_job.count = count;
+  return 0;
+}
+// The supervisor is the only task in the filesystem during setup/cleanup.
+// Check with no final symlink traversal before mkdir/rmdir (which follow links
+// in this iSH version). Descendants are reached only through verified parents.
+static int external_make_dir(const char *path, mode_t_ mode, int *created) {
+  struct statbuf s;
+  int e = generic_statat(AT_PWD, path, &s, false);
+  *created = 0;
+  if (!e) return S_ISDIR(s.mode) ? 0 : ENOTDIR;
+  if (e != _ENOENT) return host_error(e);
+  e = generic_mkdirat(AT_PWD, path, mode);
+  *created = !e;
+  return host_error(e);
+}
+static int external_empty_dir(const char *path) {
+  struct fd *fd = generic_open(path, O_RDONLY_ | O_DIRECTORY_ | O_NOFOLLOW_, 0);
+  if (IS_ERR(fd)) return host_error(PTR_ERR(fd));
+  struct dir_entry entry;
+  int e = EIO;
+  if (fd->ops->readdir) {
+    int n;
+    while ((n = fd->ops->readdir(fd, &entry)) > 0 &&
+           (!strcmp(entry.name, ".") || !strcmp(entry.name, ".."))) {}
+    e = n > 0 ? EEXIST : host_error(n);
+  }
+  fd_close(fd);
+  return e;
+}
+static int external_check_dir(const char *path) {
+  struct statbuf s;
+  int e = generic_statat(AT_PWD, path, &s, false);
+  if (e) return host_error(e);
+  return S_ISDIR(s.mode) ? 0 : ENOTDIR;
+}
+static int prepare_external_points(void) {
+  if (!external_job.count) return 0;
+  int created;
+  int e = external_make_dir("/mnt", 0755, &created);
+  if (!e) e = external_make_dir(EXTERNAL_PARENT, 0555, &external_job.parent_created);
+  for (size_t i = 0; !e && i < external_job.count; ++i) {
+    e = external_make_dir(external_job.points[i], 0555, &created);
+    if (e) break;
+    if (created) external_job.owned_points |= 1u << i;
+    // Restart may leave empty placeholders. Reuse these but never cover a
+    // populated directory or delete one from a prior run/the guest image.
+    else e = external_empty_dir(external_job.points[i]);
+  }
+  return e;
+}
+static int remove_external_points(void) {
+  if (!external_job.parent_created && !external_job.owned_points) return 0;
+  // Refuse to follow a replaced ancestor in the persistent guest image.
+  int e = external_check_dir("/mnt");
+  if (!e) e = external_check_dir(EXTERNAL_PARENT);
+  for (size_t i = external_job.count; !e && i-- > 0;) {
+    if (!(external_job.owned_points & (1u << i))) continue;
+    e = external_check_dir(external_job.points[i]);
+    if (!e) e = host_error(generic_rmdirat(AT_PWD, external_job.points[i]));
+    if (!e) external_job.owned_points &= ~(1u << i);
+  }
+  if (!e && external_job.parent_created) {
+    e = host_error(generic_rmdirat(AT_PWD, EXTERNAL_PARENT));
+    if (!e) external_job.parent_created = 0;
+  }
+  return e;
+}
 static int unmount_job(void) {
   int e = 0;
   lock(&mounts_lock);
-  if (temp_mounted) {
+  while (!e && external_job.mounted) {
+    e = do_umount(external_job.points[external_job.mounted - 1]);
+    if (!e) --external_job.mounted;
+  }
+  if (!e && temp_mounted) {
     e = do_umount("/tmp");
     if (!e) temp_mounted = 0;
   }
@@ -254,13 +401,14 @@ int dsh_guest_start_with_permissions(const struct dsh_guest_request *request,
   char *env = pack(request->env, request->envc, 1);
   if (!env) { int e = errno; free(args); return e; }
   pthread_mutex_lock(&gate);
-  int e = external_access || state == DSH_GUEST_RUNNING ? EBUSY :
+  int e = install_change || external_access || state == DSH_GUEST_RUNNING ? EBUSY :
           state != DSH_GUEST_READY ? EIO : 0;
   dsh_root *workspace = NULL, *temporary = NULL;
+  dsh_root *external_roots[DSH_GUEST_EXTERNAL_MAX] = {0};
   struct task *saved = current, *task = NULL;
   struct dsh_job_stdio io = {{NULL, NULL, NULL}, {-1, -1, -1}};
   uint64_t generation = 0;
-  int recorded = 0;
+  int recorded = 0, external_attempted = 0;
   if (!e) {
     struct dsh_path_span path = {request->workspace, strlen(request->workspace)};
     workspace = dsh_admit_workspace(path, protected, protected_count, request->workspace_readonly != 0);
@@ -279,7 +427,11 @@ int dsh_guest_start_with_permissions(const struct dsh_guest_request *request,
       free(deny);
     }
   }
-  // DNS synchronization already calls into the guest filesystem. Persist first,
+  if (!e && external_acquire) {
+    external_attempted = 1;
+    e = acquire_external_job(external_roots, workspace, temporary, request->workspace_readonly);
+  }
+  // DNS synchronization and mountpoint setup call into the guest filesystem. Persist first,
   // before any iSH work; rejected/queued calls never own another task's record.
   if (!e) {
     if (next_id == UINT64_MAX) e = EOVERFLOW;
@@ -296,7 +448,8 @@ int dsh_guest_start_with_permissions(const struct dsh_guest_request *request,
     current = supervisor;
     e = dsh_dns_sync();
   }
-  // Trusted DNS maintenance finishes before the guest's readonly epoch.
+  // Trusted DNS and mountpoint maintenance finish before the guest's readonly epoch.
+  if (!e) e = prepare_external_points();
   if (!e) e = root_readonly(!root_writable);
   int touched = 0;
   if (!e) {
@@ -308,6 +461,13 @@ int dsh_guest_start_with_permissions(const struct dsh_guest_request *request,
   if (!e) {
     e = host_error(dsh_bound_mount("/tmp", temporary, 0, 0));
     if (!e) { temporary = NULL; temp_mounted = 1; }
+  }
+  for (size_t i = 0; !e && i < external_job.count; ++i) {
+    e = host_error(dsh_bound_mount(external_job.points[i], external_roots[i], 0, 0));
+    if (!e) {
+      external_roots[i] = NULL;
+      ++external_job.mounted;
+    }
   }
   if (!e) e = host_error(become_new_init_child());
   if (!e) {
@@ -343,16 +503,21 @@ int dsh_guest_start_with_permissions(const struct dsh_guest_request *request,
     state = DSH_GUEST_QUARANTINED;
     *job_id = 0;
   }
-  // DNS/preflight failure started no task. Once mount/task construction was
-  // touched, the backend cannot prove full settlement: retain the record.
+  // Before mount/task construction, roll back any partially created points.
+  // Once construction was touched, preserve quarantine and the crash record.
   if (e && recorded && !touched) {
-    int cleanup = dsh_crash_settle(&crash_guard, generation);
+    int cleanup = remove_external_points();
+    if (!cleanup) cleanup = dsh_crash_settle(&crash_guard, generation);
     if (cleanup) state = DSH_GUEST_QUARANTINED;
   }
   current = saved;
   dsh_job_stdio_close(&io);
   if (workspace) dsh_root_free(workspace);
   if (temporary) dsh_root_free(temporary);
+  for (size_t i = 0; i < DSH_GUEST_EXTERNAL_MAX; ++i) dsh_root_free(external_roots[i]);
+  // Never release another job's lease on a rejected concurrent start. A
+  // failed construction with no external mounts has exposed no external FD.
+  if (e && external_attempted && !external_job.mounted) release_external_job();
   pthread_mutex_unlock(&gate);
   free(args); free(env);
   return e;
@@ -447,12 +612,19 @@ int dsh_guest_wait(uint64_t id, unsigned timeout_ms, struct dsh_guest_result *re
   // Only a fully reaped/settled job may restore maintenance/write admission.
   // Any quarantine retains its last policy; no new job can enter that kernel.
   if (!e) e = root_readonly(0);
+  if (!e && (external_job.parent_created || external_job.owned_points)) {
+    struct task *saved = current;
+    current = supervisor;
+    e = remove_external_points();
+    current = saved;
+  }
   if (e) { dsh_job_signal(id, SIGKILL_); state = DSH_GUEST_QUARANTINED; }
   else {
     result->exit_code = (status & 0x7f) ? 128 + (status & 0x7f) : (status >> 8) & 255;
     result->resources_settled = 1;
     active_id = 0;
     e = dsh_crash_settle(&crash_guard, id);
+    if (!e) release_external_job();
     state = e ? DSH_GUEST_QUARANTINED : DSH_GUEST_READY;
   }
   waiting = 0;
@@ -494,11 +666,24 @@ void dsh_guest_end_install_change(void) {
   pthread_mutex_unlock(&gate);
 }
 
+int dsh_guest_set_external_provider(dsh_guest_external_acquire acquire, void *context) {
+  if (!acquire && context) return EINVAL;
+  pthread_mutex_lock(&gate);
+  int e = external_access || install_change ||
+          (state != DSH_GUEST_COLD && state != DSH_GUEST_READY) ? EBUSY : 0;
+  if (!e) {
+    external_acquire = acquire;
+    external_context = context;
+  }
+  pthread_mutex_unlock(&gate);
+  return e;
+}
+
 int dsh_guest_begin_external_access(void) {
   pthread_mutex_lock(&gate);
   // READY is published after initialization with no job, or after wait has
-  // joined job/stdio threads, reaped tasks, closed stdin, and unmounted both
-  // job mounts. In-progress wait stays RUNNING; incomplete cleanup quarantines.
+  // joined job/stdio threads, reaped tasks, and removed all job mounts.
+  // In-progress wait stays RUNNING; incomplete cleanup quarantines.
   int e = external_access || install_change ||
           (state != DSH_GUEST_COLD && state != DSH_GUEST_READY) ? EBUSY : 0;
   if (!e) external_access = 1;

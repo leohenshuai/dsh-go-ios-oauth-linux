@@ -72,6 +72,70 @@ private struct GuestStartupTemporary {
 // END GuestStartupTemporary
 
 
+/// A native Linux job borrows picker scopes and descriptors until the backend
+/// proves that all mounts are gone. Neither JS nor the guest supplies entries.
+private final class IOSExternalMountBatch {
+  let mounts: [ExternalFolderBookmarks.MountLease]
+  let aliases: [UnsafeMutablePointer<CChar>]
+
+  init(_ mounts: [ExternalFolderBookmarks.MountLease], aliases: [UnsafeMutablePointer<CChar>]) {
+    self.mounts = mounts
+    self.aliases = aliases
+  }
+
+  deinit { aliases.forEach { free($0) } }
+
+  static let release: dsh_guest_external_release = { opaque in
+    if let opaque { Unmanaged<IOSExternalMountBatch>.fromOpaque(opaque).release() }
+  }
+
+  private typealias SetProvider = @convention(c) (dsh_guest_external_acquire?, UnsafeMutableRawPointer?) -> Int32
+
+  static func register() throws {
+    guard let symbol = NativeGuestKernelAccess.shared.externalProviderSetter() else {
+      throw EngineFailure("ios_external_mount_unavailable", "Linux 外部目录挂载接口不可用。")
+    }
+    let setProvider = unsafeBitCast(symbol, to: SetProvider.self)
+    guard setProvider(acquire, nil) == 0 else {
+      throw EngineFailure("ios_external_mount_busy", "Linux 正在使用外部目录，请在任务结束后重试。")
+    }
+  }
+
+  static let acquire: dsh_guest_external_acquire = { _, entries, capacity, count, lease, release in
+    guard let entries, let count, let lease, let release else { return EINVAL }
+    count.pointee = 0
+    lease.pointee = nil
+    release.pointee = nil
+    do {
+      let mounts = try ExternalFolderBookmarks.shared.get().openConfiguredMounts()
+      guard mounts.count <= capacity else { return EOVERFLOW }
+      guard !mounts.isEmpty else { return 0 }
+      var aliases: [UnsafeMutablePointer<CChar>] = []
+      for mount in mounts {
+        guard let alias = strdup(mount.policy.alias) else {
+          aliases.forEach { free($0) }
+          return ENOMEM
+        }
+        aliases.append(alias)
+      }
+      let batch = IOSExternalMountBatch(mounts, aliases: aliases)
+      for (index, mount) in mounts.enumerated() {
+        entries[index].fd = mount.descriptor
+        entries[index].alias = UnsafePointer(aliases[index])
+        entries[index].writable = mount.policy.writable ? 1 : 0
+      }
+      lease.pointee = Unmanaged.passRetained(batch).toOpaque()
+      release.pointee = IOSExternalMountBatch.release
+      count.pointee = mounts.count
+      return 0
+    } catch ExternalFolderBookmarks.RegistryError.busy {
+      return EBUSY
+    } catch {
+      return EACCES
+    }
+  }
+}
+
 /// The native side of the engine, loaded on first start: someone who only uses remote
 /// hosts never maps 90 MB of Node into the process.
 private final class NativeEngine {
@@ -1272,6 +1336,7 @@ final class EngineChannel: NSObject, FlutterStreamHandler {
       // Never mount cache/ohos-process: it holds virtual-shell spill/state.
       let linuxTemporary = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-guest-" + UUID().uuidString, isDirectory: true)
       if linuxStartup.available {
+        try IOSExternalMountBatch.register()
         pendingGuestTemporary = try GuestStartupTemporary.create(url: linuxTemporary, generation: runtimeGeneration)
       }
       let protectedPaths = [dshHome, agentsHome, cache, installer.root, filesDirectory.appendingPathComponent("dsh-guest", isDirectory: true)].map { $0.standardizedFileURL.path }

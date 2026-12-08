@@ -61,6 +61,7 @@
 		EA7100AFE8594BAA88360F1D /* ExternalFolderContents.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7100AFE8594BAA88360F1E /* ExternalFolderContents.swift */; };
 		EA7100AFE8594BAA88360F21 /* ExternalWorkspaceCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7100AFE8594BAA88360F22 /* ExternalWorkspaceCopy.swift */; };
 		EA7100AFE8594BAA88360F1F /* ExternalFolderImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7100AFE8594BAA88360F20 /* ExternalFolderImport.swift */; };
+		EA7100AFE8594BAA88360F23 /* ExternalFolderMountPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7100AFE8594BAA88360F24 /* ExternalFolderMountPolicy.swift */; };
 		EA7100AFE8594BAA88360F19 /* ExternalFolderBookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7100AFE8594BAA88360F1A /* ExternalFolderBookmarks.swift */; };
 		D5480000000000000000A003 /* VoiceChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000A004 /* VoiceChannel.swift */; };
 		D5480000000000000000C0A1 /* IOSPhoneActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5480000000000000000C040 /* IOSPhoneActions.swift */; };
@@ -240,6 +241,7 @@
 		EA7100AFE8594BAA88360F1E /* ExternalFolderContents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalFolderContents.swift; sourceTree = "<group>"; };
 		EA7100AFE8594BAA88360F22 /* ExternalWorkspaceCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalWorkspaceCopy.swift; sourceTree = "<group>"; };
 		EA7100AFE8594BAA88360F20 /* ExternalFolderImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalFolderImport.swift; sourceTree = "<group>"; };
+		EA7100AFE8594BAA88360F24 /* ExternalFolderMountPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalFolderMountPolicy.swift; sourceTree = "<group>"; };
 		EA7100AFE8594BAA88360F1A /* ExternalFolderBookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalFolderBookmarks.swift; sourceTree = "<group>"; };
 		D5480000000000000000A004 /* VoiceChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceChannel.swift; sourceTree = "<group>"; };
 		D5480000000000000000C090 /* IOSSystemTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSystemTools.swift; sourceTree = "<group>"; };
@@ -472,6 +474,7 @@
 				EA7100AFE8594BAA88360F1E /* ExternalFolderContents.swift */,
 				EA7100AFE8594BAA88360F22 /* ExternalWorkspaceCopy.swift */,
 				EA7100AFE8594BAA88360F20 /* ExternalFolderImport.swift */,
+				EA7100AFE8594BAA88360F24 /* ExternalFolderMountPolicy.swift */,
 				EA7100AFE8594BAA88360F1A /* ExternalFolderBookmarks.swift */,
 				D5480000000000000000A004 /* VoiceChannel.swift */,
 				D55000000000000000000600 /* IOSAudioSessionCoordinator.swift */,
@@ -848,6 +851,7 @@
 				EA7100AFE8594BAA88360F1D /* ExternalFolderContents.swift in Sources */,
 				EA7100AFE8594BAA88360F21 /* ExternalWorkspaceCopy.swift in Sources */,
 				EA7100AFE8594BAA88360F1F /* ExternalFolderImport.swift in Sources */,
+				EA7100AFE8594BAA88360F23 /* ExternalFolderMountPolicy.swift in Sources */,
 				EA7100AFE8594BAA88360F19 /* ExternalFolderBookmarks.swift in Sources */,
 				D5480000000000000000A003 /* VoiceChannel.swift in Sources */,
 				D55000000000000000000601 /* IOSAudioSessionCoordinator.swift in Sources */,

@@ -240,6 +240,10 @@ jobs:
             tooling/ios/tests/ExternalFolderContentsTests.swift \
             -o "$RUNNER_TEMP/external-folder-tests"
           "$RUNNER_TEMP/external-folder-tests"
+          xcrun swiftc app/ios/Runner/ExternalFolderMountPolicy.swift \
+            tooling/ios/tests/ExternalFolderMountPolicyTests.swift \
+            -o "$RUNNER_TEMP/external-folder-mount-policy-tests"
+          "$RUNNER_TEMP/external-folder-mount-policy-tests"
       - name: Test explicit external file copy into the workspace
         if: ${{ !cancelled() && steps.flutter_deps.outcome == 'success' }}
         run: |

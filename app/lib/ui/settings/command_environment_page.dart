@@ -18,6 +18,7 @@ typedef _Variable = ({String name, bool enabled});
 
 class _CommandEnvironmentPageState extends State<CommandEnvironmentPage> {
   static const _channel = MethodChannel('dsh/command-environment');
+  final _search = TextEditingController();
   List<_Variable> _variables = [];
   bool _busy = false;
   bool _failed = false;
@@ -118,15 +119,55 @@ class _CommandEnvironmentPageState extends State<CommandEnvironmentPage> {
   }
 
   @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final query = _search.text.trim().toLowerCase();
+    final matches = _variables
+        .where((variable) => variable.name.toLowerCase().contains(query))
+        .toList();
     return AppPage.list(
       title: l10n.iosCommandEnvTitle,
       subtitle: Text(l10n.iosCommandEnvSubtitle),
       children: [
         if (_busy) const LinearProgressIndicator(),
         if (_failed) ListTile(title: Text(l10n.iosCommandEnvFailed)),
-        for (final variable in _variables)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: TextField(
+            controller: _search,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: l10n.iosCommandEnvSearch,
+              prefixIcon: const Icon(AppIcons.search),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      onPressed: () => setState(_search.clear),
+                      tooltip: l10n.iosCommandEnvClearSearch,
+                      icon: const Icon(AppIcons.close),
+                    ),
+            ),
+          ),
+        ),
+        if (!_busy && !_failed && matches.isEmpty)
+          ListTile(
+            title: Text(
+              _variables.isEmpty
+                  ? l10n.iosCommandEnvEmpty
+                  : l10n.iosCommandEnvNoMatches,
+            ),
+          ),
+        for (final variable in matches)
           ListTile(
             key: ValueKey(variable.name),
             title: Text(variable.name),

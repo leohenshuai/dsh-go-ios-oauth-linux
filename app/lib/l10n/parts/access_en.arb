@@ -4,7 +4,25 @@
   "externalFoldersSubtitle": "Save access to a folder selected in iOS Files. Revoking access does not delete the original files.",
   "externalFoldersAdd": "Select a folder",
   "externalFoldersRemove": "Revoke folder access",
-  "externalFoldersRevokeBody": "You won’t be able to browse or copy from this folder. This does not delete originals or existing workspace copies.",
+  "externalFoldersRevokeBody": "This removes the saved Linux mount configuration and prevents browsing or copying from this folder. It does not delete originals or existing workspace copies.",
+  "externalFoldersMountConfigure": "Configure Linux mount",
+  "externalFoldersMountScope": "The iOS grant covers only the selected folder and its contents. It applies across DSH Go, not just to one chat or workspace. When mounted in iSH, local Linux commands can read the original files directly.",
+  "externalFoldersMountAlias": "Mount alias",
+  "externalFoldersMountAliasRules": "Use 1–64 ASCII letters, digits, periods, hyphens or underscores. Start with a letter or digit.",
+  "externalFoldersMountAliasTaken": "This alias is already in use.",
+  "externalFoldersMountAllowWrites": "Allow writes",
+  "externalFoldersMountWriteback": "Read-only unless you allow writes. With writes enabled, Linux changes and deletions affect the original folder, not a copy.",
+  "externalFoldersMountSave": "Save mount settings",
+  "externalFoldersMountDisable": "Disable mount",
+  "externalFoldersMountDisableBody": "Disabling the mount keeps the grant for browsing and copying in DSH Go.",
+  "externalFoldersMountPath": "Configured Linux path: {path}",
+  "@externalFoldersMountPath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "externalFoldersEmpty": "No external folders selected yet",
   "externalFoldersEngineBusy": "Stop the local engine and wait for Linux tasks to finish, then try again.",
   "externalFoldersLimit": "Folder limit reached. Revoke a folder first.",

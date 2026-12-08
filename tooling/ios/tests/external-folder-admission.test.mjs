@@ -47,5 +47,21 @@ test('workspace copy serializes with reset, recovery install, and engine startup
   const start = section(swift, 'private func begin(_ environment:', 'try native?.begin(');
   assert.match(start, /acquireWorkspaceMutation\(\)[\s\S]*defer \{\s+releaseWorkspace\(\)[\s\S]*collect\(\)[\s\S]*cleanInterruptedImports\(\)/);
   const channel = read('app/ios/Runner/ExternalFoldersChannel.swift');
-  assert.match(section(channel, 'case "copyIntoWorkspace":', 'case "remove":'), /acquireExternalCopyGate\(\)[\s\S]*defer \{ release\(\) \}[\s\S]*ExternalWorkspaceCopy\.publish/);
+  assert.match(section(channel, 'case "copyIntoWorkspace":', 'case "configureMount":'), /acquireExternalCopyGate\(\)[\s\S]*defer \{ release\(\) \}[\s\S]*ExternalWorkspaceCopy\.publish/);
+});
+
+test('live folder grants originate in native picker records, not the Linux request', () => {
+  const registry = read('app/ios/Runner/ExternalFolderBookmarks.swift');
+  const nativeRequest = section(read('runtime/ios/guest/native/guest_backend.h'), 'struct dsh_guest_request {', 'struct dsh_guest_result');
+  assert.doesNotMatch(nativeRequest, /external|alias|\bfd\b/);
+  assert.match(registry, /let url = try Self\.resolve\(record\.bookmark\)[\s\S]*startAccessingSecurityScopedResource\(\)[\s\S]*O_DIRECTORY \| O_NOFOLLOW \| O_CLOEXEC/);
+  assert.match(swift, /openConfiguredMounts\(\)[\s\S]*entries\[index\]\.fd = mount\.descriptor[\s\S]*Unmanaged\.passRetained\(batch\)[\s\S]*release\.pointee = IOSExternalMountBatch\.release/);
+});
+
+test('Linux mounts borrow directory descriptors and cannot override per-job read-only', () => {
+  const start = section(guest, 'int dsh_guest_start_with_permissions(', 'int dsh_guest_start_with_clock(');
+  const wait = section(guest, 'int dsh_guest_wait(', 'enum dsh_guest_state dsh_guest_status(');
+  assert.match(guest, /dsh_root_new_workspace\(entries\[i\]\.fd, workspace_readonly \|\| !entries\[i\]\.writable\)/);
+  assert.match(start, /dsh_bound_mount\(external_job\.points\[i\], external_roots\[i\]/);
+  assert.match(wait, /unmount_job\(\)[\s\S]*release_external_job\(\)/);
 });

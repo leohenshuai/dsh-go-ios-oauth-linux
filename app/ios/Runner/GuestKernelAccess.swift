@@ -58,6 +58,12 @@ final class NativeGuestKernelAccess: GuestKernelAccess {
     return value
   }
 
+  // Resolve the signed guest framework only; do not accept a caller-supplied path.
+  func externalProviderSetter() -> UnsafeMutableRawPointer? {
+    guard let handle = symbols().handle else { return nil }
+    return dlsym(handle, "dsh_guest_set_external_provider")
+  }
+
   var available: Bool {
     let value = symbols()
     guard let status = value.status, value.begin != nil, value.end != nil else { return false }

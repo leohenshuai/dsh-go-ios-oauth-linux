@@ -67,7 +67,15 @@ final class ExternalFoldersChannel: NSObject, UIDocumentPickerDelegate,
       guard noArguments else { return result(Self.failure("invalid")) }
       // Stored metadata only: does not resolve or check provider access.
       io.async { [bookmarks] in
-        let rows = bookmarks.list().map { ["id": $0.id.uuidString, "name": $0.displayName] }
+        let rows = bookmarks.list().map { item -> [String: Any] in
+          var row: [String: Any] = ["id": item.id.uuidString, "name": item.displayName]
+          if let mount = item.mount {
+            row["alias"] = mount.alias
+            row["guestPath"] = mount.guestPath
+            row["writable"] = mount.writable
+          }
+          return row
+        }
         DispatchQueue.main.async { result(rows) }
       }
     case "browse":
@@ -127,14 +135,50 @@ final class ExternalFoldersChannel: NSObject, UIDocumentPickerDelegate,
           }
         }
       }
+    case "configureMount":
+      guard let args = call.arguments as? [String: Any],
+        let rawID = args["id"] as? String, rawID.utf8.count == 36,
+        let id = UUID(uuidString: rawID),
+        let enabled = args["enabled"] as? Bool
+      else { return result(Self.failure("invalid")) }
+      let policy: ExternalFolderMountPolicy?
+      if enabled {
+        guard args.count == 4, let alias = args["alias"] as? String,
+          alias.utf8.count <= 128, let writable = args["writable"] as? Bool,
+          let mount = try? ExternalFolderMountPolicy(alias: alias, writable: writable)
+        else { return result(Self.failure("invalid")) }
+        policy = mount
+      } else {
+        guard args.count == 2 else { return result(Self.failure("invalid")) }
+        policy = nil
+      }
+      io.async { [bookmarks, acquireGate] in
+        let outcome = Result<Void, Error> {
+          let release: () -> Void
+          do { release = try acquireGate() } catch { throw GateUnavailable() }
+          defer { release() }
+          try bookmarks.configureMount(id: id, policy: policy)
+        }
+        DispatchQueue.main.async { result(Self.reply(to: outcome)) }
+      }
     case "remove":
       guard let args = call.arguments as? [String: Any], args.count == 1,
         let rawID = args["id"] as? String, rawID.utf8.count == 36,
         let id = UUID(uuidString: rawID)
       else { return result(Self.failure("invalid")) }
-      // Forget the record only: no provider access or source deletion.
-      io.async { [bookmarks] in
-        let outcome = Result { try bookmarks.remove(id: id) }
+      // An enabled mount must be idle before its grant can be forgotten. No
+      // provider access or source deletion is performed by this operation.
+      io.async { [bookmarks, acquireGate] in
+        let outcome = Result<Void, Error> {
+          if bookmarks.list().first(where: { $0.id == id })?.mount != nil {
+            let release: () -> Void
+            do { release = try acquireGate() } catch { throw GateUnavailable() }
+            defer { release() }
+            try bookmarks.remove(id: id)
+          } else {
+            try bookmarks.remove(id: id)
+          }
+        }
         DispatchQueue.main.async { result(Self.reply(to: outcome)) }
       }
     default:

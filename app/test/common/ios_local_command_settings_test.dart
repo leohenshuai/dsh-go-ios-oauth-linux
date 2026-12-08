@@ -91,6 +91,58 @@ void main() {
     expect(find.text(_zh.externalFoldersEmpty), findsOneWidget);
   });
 
+  testWidgets('external mount settings default to read-only and can be disabled', (tester) async {
+    const id = '64F40436-004B-4EF0-8718-91794AFD07E8';
+    final requests = <Object?>[];
+    var configured = false;
+    messenger.setMockMethodCallHandler(_folders, (call) async {
+      switch (call.method) {
+        case 'list':
+          return [
+            {
+              'id': id,
+              'name': 'Fixture folder',
+              if (configured) ...{
+                'alias': 'docs',
+                'guestPath': '/mnt/external/docs',
+                'writable': false,
+              },
+            },
+          ];
+        case 'configureMount':
+          requests.add(call.arguments);
+          configured = (call.arguments as Map<Object?, Object?>)['enabled'] == true;
+          return null;
+        default:
+          fail('Unexpected method: ${call.method}');
+      }
+    });
+    usePhoneSurface(tester);
+    await tester.pumpWidget(goldenApp(brightness: Brightness.light, home: const ExternalFoldersPage()));
+    await tester.pumpAndSettle();
+    final configure = find.byTooltip(_zh.externalFoldersMountConfigure);
+    await tester.tap(configure);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    expect(requests, isEmpty);
+    await tester.enterText(find.byType(TextFormField), 'docs');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, _zh.externalFoldersMountSave));
+    await tester.pumpAndSettle();
+    expect(requests, [
+      {'id': id, 'enabled': true, 'alias': 'docs', 'writable': false},
+    ]);
+    final path = find.text(_zh.externalFoldersMountPath('/mnt/external/docs'));
+    expect(path, findsOneWidget);
+    await tester.tap(configure);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, _zh.externalFoldersMountDisable));
+    await tester.pumpAndSettle();
+    expect(requests.last, {'id': id, 'enabled': false});
+    expect(path, findsNothing);
+    expect(find.text('Fixture folder'), findsOneWidget);
+  });
+
   testWidgets('environment settings do not request values when listing or toggling', (tester) async {
     var enabled = true;
     var reveals = 0;

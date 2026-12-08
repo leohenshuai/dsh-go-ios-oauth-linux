@@ -93,7 +93,7 @@ final class DshPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
       NativeFilesChannel(messenger: messenger),
       CommandEnvironmentChannel(messenger: messenger),
       MainActor.assumeIsolated { () -> AnyObject in
-        guard let bookmarks = try? ExternalFolderBookmarks() else { return NSObject() }
+        guard let bookmarks = try? ExternalFolderBookmarks.shared.get() else { return NSObject() }
         return ExternalFoldersChannel(messenger: messenger, bookmarks: bookmarks,
           acquireGate: EngineChannel.acquireExternalFolderGate)
       },
